@@ -1,2 +1,18 @@
-.idea
+# 构建产物
+*.exe
+*.out
+/bin/
+/dist/
+
+# 本地配置与密钥
+.env
+config.local.yaml
+*.pem
+*.key
+
+# IDE
+.idea/
+.vscode/
+
+# 日志
 *.log
