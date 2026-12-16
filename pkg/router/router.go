@@ -3,15 +3,16 @@ package router
 import (
 	"net/http"
 
+	"github.com/dinghen/PixLink/pkg/middleware"
 	"github.com/gin-gonic/gin"
 )
 
 func Setup(r *gin.Engine) {
-	r.GET("/health", func(c *gin.Context) { c.Status(http.StatusOK) })
-
+	r.Use(middleware.Cors())
 	apiGroup := r.Group("api")
 
 	v1Group := apiGroup.Group("v1")
+	r.GET("/health", func(c *gin.Context) { c.Status(http.StatusOK) })
 
 	initHomeRouter(v1Group)
 	initUploadRouter(v1Group)
