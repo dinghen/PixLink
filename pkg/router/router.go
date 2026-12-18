@@ -3,7 +3,7 @@ package router
 import (
 	"net/http"
 
-	"github.com/dinghen/PixLink/pkg/middleware"
+	"github.com/dinghen/PixLink/middleware"
 	"github.com/gin-gonic/gin"
 )
 
