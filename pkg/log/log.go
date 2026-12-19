@@ -2,6 +2,7 @@ package log
 
 import (
 	"io"
+	"runtime"
 
 	"github.com/sirupsen/logrus"
 )
@@ -23,8 +24,8 @@ type ILogger interface {
 	WarnF(format string, args ...any)
 	ErrorF(format string, args ...any)
 
-	//// 派生带字段的 logger（如果原接口有）
-	//WithField(key string, value any) ILogger
+	// 派生带字段的 logger（如果原接口有）
+	WithFields(fields map[string]any) ILogger
 	//WithFields(fields logrus.Fields) ILogger
 	//WithError(err error) ILogger
 }
@@ -33,7 +34,7 @@ type Logger struct {
 	entry       *logrus.Entry
 	level       string
 	printCaller bool
-	caller      func() (file string, line int, funcName string, err error)
+	caller      func() (file string, line int, funcName string, ok bool)
 }
 
 func NewLogger() ILogger {
@@ -80,6 +81,38 @@ func (l *Logger) SetLevel(lvl string) {
 
 	l.level = lvl
 	l.entry.Logger.Level = level
+}
+
+func (l *Logger) SetCaller(skip int) (file string, line int, funcName string, ok bool) {
+	if !l.printCaller {
+		return "", 0, "", false
+	}
+
+	pc, file, line, ok := runtime.Caller(skip)
+	if !ok {
+		return "", 0, "", false
+	}
+
+	fn := runtime.FuncForPC(pc)
+	if fn != nil {
+		funcName = fn.Name()
+	}
+	return file, line, funcName, true
+}
+
+func (l *Logger) SetPrintCaller(caller bool) {
+	l.printCaller = caller
+}
+
+func (l *Logger) WithFields(fields map[string]any) ILogger {
+	Entry := l.entry.WithFields(fields)
+	return &Logger{
+		entry:       Entry,
+		level:       "",
+		printCaller: false,
+		caller:      nil,
+	}
+
 }
 
 // 普通参数日志
