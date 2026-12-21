@@ -49,15 +49,20 @@ func NewUploadHandler(sf storage.StorageFactory, shorten func(string, int64, boo
 			filePath = fmt.Sprintf("/%d/%s", userId, filename)
 		}
 
-		s, err := sf.CreateStorage().Upload(bytes.NewReader(data), sum, filePath)
+		varUrl, err := sf.CreateStorage().Upload(bytes.NewReader(data), sum, filePath)
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{})
 			return
 		}
 
-		shorten(s, 0, false)
+		shortUrl, err := shorten(varUrl, userId, userId == 0)
 
-		c.JSON(http.StatusOK, gin.H{})
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{})
+			return
+		}
+
+		c.JSON(http.StatusOK, gin.H{"url": shortUrl})
 
 	}
 }
