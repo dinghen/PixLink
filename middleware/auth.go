@@ -15,6 +15,11 @@ func Auth() gin.HandlerFunc {
 		header := c.GetHeader("Authorization")
 		token := strings.TrimPrefix(header, "Bearer ")
 
+		if c.Request.URL.Path == "/health" && token == "" {
+			c.Next()
+			return
+		}
+
 		if token == header || token == "" || header == "" {
 			c.AbortWithStatus(http.StatusUnauthorized)
 			return

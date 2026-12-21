@@ -1,14 +1,10 @@
 package router
 
 import (
-	"github.com/dinghen/PixLink/controller"
 	"github.com/gin-gonic/gin"
 )
 
-func initUploadRouter(rg *gin.RouterGroup) {
+func initUploadRouter(rg *gin.RouterGroup, upload gin.HandlerFunc) {
 	uploadGroup := rg.Group("/file")
-	{
-		uploadGroup.POST("upload", controller.Uplaod)
-	}
-
+	uploadGroup.POST("upload", upload)
 }
