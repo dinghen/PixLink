@@ -63,6 +63,5 @@ func NewUploadHandler(sf storage.StorageFactory, shorten func(string, int64, boo
 		}
 
 		c.JSON(http.StatusOK, gin.H{"url": shortUrl})
-
 	}
 }
