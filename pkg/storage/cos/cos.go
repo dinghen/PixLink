@@ -21,12 +21,12 @@ type CosStorageFactory struct {
 	cdn       string
 }
 
-func NewCosStorageFactory(endpoint, bucket, secret, cdn string) storage.StorageFactory {
+func NewCosStorageFactory(bucketUrl, secretID, secretKey, cdn string) storage.StorageFactory {
 	return &CosStorageFactory{
-		bucketURL: strings.TrimRight(endpoint, "/"),
-		secretID:  bucket,
-		secretKey: secret,
-		cdn:       strings.TrimRight(endpoint, "/"),
+		bucketURL: strings.TrimRight(bucketUrl, "/"),
+		secretID:  secretID,
+		secretKey: secretKey,
+		cdn:       strings.TrimRight(cdn, "/"),
 	}
 }
 
