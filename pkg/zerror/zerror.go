@@ -75,6 +75,7 @@ func NewByErr(err ...error) error {
 	}
 	return nil
 }
+
 func NewByCode(errCode ZErrorCode, errMsg ...string) error {
 	msg := ""
 	if len(errMsg) > 0 {
@@ -87,10 +88,12 @@ func NewByCode(errCode ZErrorCode, errMsg ...string) error {
 		ErrMsg:  msg,
 	}
 }
+
 func NewByMsg(msg string) error {
 	err := errors.New(msg)
 	return NewByErr(err)
 }
+
 func Errors(err error) []error {
 	if err == nil {
 		return nil
