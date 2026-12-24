@@ -4,6 +4,8 @@ import (
 	"crypto/md5"
 	"image"
 	"io"
+	"net/url"
+	"strings"
 )
 
 func IsImage(data io.Reader) bool {
@@ -20,4 +22,21 @@ func IsImage(data io.Reader) bool {
 func MD5(data []byte) []byte {
 	sum := md5.Sum(data)
 	return sum[:]
+}
+
+func IsUrl(raw string) bool {
+	if raw == "" || strings.ContainsAny(raw, " \t\r\n") {
+		return false
+	}
+
+	u, err := url.Parse(raw)
+	if err != nil {
+		return false
+	}
+
+	if u.Scheme != "https" && u.Scheme != "http" {
+		return false
+	}
+
+	return u.Host != ""
 }
