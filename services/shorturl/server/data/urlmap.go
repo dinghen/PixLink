@@ -2,6 +2,7 @@ package data
 
 import (
 	"database/sql"
+	"errors"
 
 	"github.com/dinghen/PixLink/pkg/log"
 )
@@ -19,6 +20,7 @@ type UrlMapData interface {
 	GetByOriginal(url string) (*UrlMapEntity, error)
 	Update(entity UrlMapEntity) error
 	IncrementTimes(int64, int64, int64) error
+	GetByID(id int64) (*UrlMapEntity, error)
 }
 
 type UrlMapDataFactory interface {
@@ -44,6 +46,18 @@ func (f *UrlMapDataFactoryIml) NewUrlMapData(isPublic bool) UrlMapData {
 	return &urlMapDataPrivate{db: f.db}
 }
 
+func scanQriginalUrl(row *sql.Row) (*UrlMapEntity, error) {
+	var original sql.NullString
+	if err := row.Scan(&original); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+	entity := &UrlMapEntity{}
+	if original.Valid {
+		entity.OriginalUrl = original.String
+	}
+	return entity, nil
+}
+
 // public
 type urlMapDataPublic struct {
 	db *sql.DB
@@ -63,6 +77,11 @@ func (p *urlMapDataPublic) GetByOriginal(url string) (*UrlMapEntity, error) {
 func (p *urlMapDataPublic) GenerateID(int64, int64) (int64, error)   { return 0, nil }
 func (p *urlMapDataPublic) Update(entity UrlMapEntity) error         { return nil }
 func (p *urlMapDataPublic) IncrementTimes(int64, int64, int64) error { return nil }
+
+func (p *urlMapDataPublic) GetByID(id int64) (*UrlMapEntity, error) {
+	row := p.db.QueryRow("select original_url from url_map where id = ?", id)
+	return scanQriginalUrl(row)
+}
 
 // private
 type urlMapDataPrivate struct {
@@ -96,3 +115,8 @@ func (p *urlMapDataPrivate) IncrementTimes(id int64, delta int64, now int64) err
 	return err
 }
 func (p *urlMapDataPrivate) GetByOriginal(url string) (*UrlMapEntity, error) { return nil, nil }
+
+func (p *urlMapDataPrivate) GetByID(id int64) (*UrlMapEntity, error) {
+	row := p.db.QueryRow("select original_url from url_map_user where id = ?", id)
+	return scanQriginalUrl(row)
+}
