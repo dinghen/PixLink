@@ -3,10 +3,17 @@
 *.out
 /bin/
 /dist/
+__pycache__/
 
 # 本地配置与密钥
 .env
+.env.*
+!.env.example
+deploy/.env
 config.local.yaml
+*.local.yaml
+dev.config.yaml
+shorturl.config.yaml
 *.pem
 *.key
 
@@ -16,6 +23,16 @@ config.local.yaml
 
 # 日志
 *.log
+runtime/
+node_modules/
+mediahub-web/dist/
+mysql_data/
+redis_data/
 
-# 测试资料
+# 本机离线学习与验收材料
 testdata/
+# 学习脚手架与 Agent 说明（按需保留）
+docs/
+AGENTS.md
+study.py
+开始学习.cmd

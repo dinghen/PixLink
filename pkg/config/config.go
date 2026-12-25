@@ -1,7 +1,10 @@
 package config
 
 import (
+	"fmt"
 	"log"
+	"os"
+	"strconv"
 	"sync/atomic"
 
 	"github.com/spf13/viper"
@@ -72,14 +75,35 @@ type UserConfig struct {
 }
 
 type ShortURLConfig struct {
-	AccessToken     string `mapstructure:"accessToken"`
-	ShortDomain     string `mapstructure:"shortDomain"`
-	UserShortDomain string `mapstructure:"userShortDomain"`
+	AccessToken       string `mapstructure:"accessToken"`
+	ShortDomain       string `mapstructure:"shortDomain"`
+	UserShortDomain   string `mapstructure:"userShortDomain"`
+	ListenAddress     string `mapstructure:"listenAddress"`
+	HTTPListenAddress string `mapstructure:"httpListenAddress"`
 }
 
 var currentCfg atomic.Pointer[Config]
 
 func InitConfig(configPath string, filetype ...string) {
+	cfg, err := Load(configPath, filetype...)
+	if err != nil {
+		log.Fatalf("load config: %v", err)
+	}
+	SetCurrent(cfg)
+}
+
+func SetCurrent(cfg *Config) {
+	if cfg == nil {
+		panic("config: cannot set a nil configuration")
+	}
+	currentCfg.Store(cfg)
+}
+
+// Load reads a configuration file without changing package-global state.
+func Load(configPath string, filetype ...string) (*Config, error) {
+	if configPath == "" {
+		return nil, fmt.Errorf("config path is empty")
+	}
 	v := viper.New()
 	v.SetConfigFile(configPath)
 
@@ -88,15 +112,57 @@ func InitConfig(configPath string, filetype ...string) {
 	}
 
 	if err := v.ReadInConfig(); err != nil {
-		log.Fatalf("fatal error config file: %v", err)
+		return nil, fmt.Errorf("read config %q: %w", configPath, err)
 	}
 
 	cfg := new(Config)
 	if err := v.Unmarshal(cfg); err != nil {
-		log.Fatalf("Failed to parse the configuration file: %v", err)
+		return nil, fmt.Errorf("parse config %q: %w", configPath, err)
 	}
+	if err := applyEnvironment(cfg); err != nil {
+		return nil, err
+	}
+	return cfg, nil
+}
 
-	currentCfg.Store(cfg)
+func applyEnvironment(cfg *Config) error {
+	setString := func(name string, target *string) {
+		if value, ok := os.LookupEnv(name); ok {
+			*target = value
+		}
+	}
+	setString("PIXLINK_MYSQL_DSN", &cfg.Mysql.DSN)
+	setString("PIXLINK_REDIS_HOST", &cfg.Redis.Host)
+	setString("PIXLINK_REDIS_PASSWORD", &cfg.Redis.Pwd)
+	setString("PIXLINK_COS_SECRET_ID", &cfg.Cos.SecretId)
+	setString("PIXLINK_COS_SECRET_KEY", &cfg.Cos.SecretKey)
+	setString("PIXLINK_COS_BUCKET_URL", &cfg.Cos.BucketUrl)
+	setString("PIXLINK_COS_CDN_DOMAIN", &cfg.Cos.CDNDomain)
+	setString("PIXLINK_DEPENDON_USER_ADDRESS", &cfg.DependOn.User.Address)
+	setString("PIXLINK_DEPENDON_SHORTURL_ADDRESS", &cfg.DependOn.ShortUrl.Address)
+	setString("PIXLINK_DEPENDON_SHORTURL_ACCESS_TOKEN", &cfg.DependOn.ShortUrl.AccessToken)
+	setString("PIXLINK_SHORTURL_ACCESS_TOKEN", &cfg.ShortURL.AccessToken)
+	setString("PIXLINK_SHORTURL_SHORT_DOMAIN", &cfg.ShortURL.ShortDomain)
+	setString("PIXLINK_SHORTURL_USER_SHORT_DOMAIN", &cfg.ShortURL.UserShortDomain)
+	setString("PIXLINK_SHORTURL_LISTEN_ADDRESS", &cfg.ShortURL.ListenAddress)
+	setString("PIXLINK_SHORTURL_HTTP_LISTEN_ADDRESS", &cfg.ShortURL.HTTPListenAddress)
+	setString("PIXLINK_HTTP_IP", &cfg.Http.IP)
+
+	if value, ok := os.LookupEnv("PIXLINK_REDIS_PORT"); ok {
+		port, err := strconv.Atoi(value)
+		if err != nil {
+			return fmt.Errorf("PIXLINK_REDIS_PORT must be an integer: %w", err)
+		}
+		cfg.Redis.Port = port
+	}
+	if value, ok := os.LookupEnv("PIXLINK_HTTP_PORT"); ok {
+		port, err := strconv.Atoi(value)
+		if err != nil {
+			return fmt.Errorf("PIXLINK_HTTP_PORT must be an integer: %w", err)
+		}
+		cfg.Http.Port = port
+	}
+	return nil
 }
 
 func GetConfig() *Config {

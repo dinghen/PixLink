@@ -1,16 +1,27 @@
 package middleware
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/dinghen/PixLink/pkg/config"
 	"github.com/gin-gonic/gin"
 )
 
 func Auth() gin.HandlerFunc {
+	return AuthWithConfig(config.GetConfig(), nil)
+}
+
+func AuthWithConfig(cfg *config.Config, client *http.Client) gin.HandlerFunc {
+	if client == nil {
+		client = &http.Client{Timeout: 3 * time.Second}
+	}
 	return func(c *gin.Context) {
 		header := c.GetHeader("Authorization")
 		token := strings.TrimPrefix(header, "Bearer ")
@@ -19,18 +30,30 @@ func Auth() gin.HandlerFunc {
 			c.Next()
 			return
 		}
+		if cfg == nil || cfg.DependOn.User.Address == "" {
+			c.AbortWithStatus(http.StatusServiceUnavailable)
+			return
+		}
 
 		if token == header || token == "" || header == "" {
 			c.AbortWithStatus(http.StatusUnauthorized)
 			return
 		}
 
-		baseUrl := strings.TrimRight(config.GetConfig().DependOn.User.Address, "/")
+		baseUrl := strings.TrimRight(cfg.DependOn.User.Address, "/")
 		reqUrl := baseUrl + "/api/v1/login/check/auth?access_token=" + url.QueryEscape(token)
-
-		resp, err := http.Get(reqUrl)
+		req, err := http.NewRequestWithContext(c.Request.Context(), http.MethodGet, reqUrl, nil)
 		if err != nil {
 			c.AbortWithStatus(http.StatusInternalServerError)
+			return
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				c.AbortWithStatus(http.StatusGatewayTimeout)
+				return
+			}
+			c.AbortWithStatus(http.StatusBadGateway)
 			return
 		}
 		defer resp.Body.Close()
@@ -51,7 +74,7 @@ func Auth() gin.HandlerFunc {
 			AvatarURL string `json:"avatar_url"`
 		}
 
-		if err := json.NewDecoder(resp.Body).Decode(&info); err != nil {
+		if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&info); err != nil {
 			c.AbortWithStatus(http.StatusInternalServerError)
 			return
 		}

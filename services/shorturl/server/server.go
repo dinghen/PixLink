@@ -3,32 +3,33 @@ package server
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/dinghen/PixLink/pkg/config"
 	"github.com/dinghen/PixLink/pkg/log"
 	"github.com/dinghen/PixLink/pkg/utils"
-	"github.com/dinghen/PixLink/pkg/zerror"
 	"github.com/dinghen/PixLink/services/shorturl/proto"
 	"github.com/dinghen/PixLink/services/shorturl/server/cache"
 	"github.com/dinghen/PixLink/services/shorturl/server/data"
 	goredis "github.com/redis/go-redis/v9"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 type shortURLCache interface {
-	Get(ctx context.Context, string2 string) (string, error)
-	Set(ctx context.Context, string2 string, string3 string, duration time.Duration) error
+	Get(context.Context, string) (string, error)
+	Set(context.Context, string, string, time.Duration) error
 }
 
 type shortUrlService struct {
-	proto.UnimplementedShortUrlServer // ← 关键：嵌入生成的“未实现”基类
-	config                            *config.Config
-	log                               log.ILogger
-	kvCache                           shortURLCache
-	urlMapDataFactory                 data.UrlMapDataFactory
+	proto.UnimplementedShortUrlServer
+	config            *config.Config
+	log               log.ILogger
+	kvCache           shortURLCache
+	urlMapDataFactory data.UrlMapDataFactory
 }
 
 func NewService(cfg *config.Config, logger log.ILogger, c shortURLCache, df data.UrlMapDataFactory) proto.ShortUrlServer {
@@ -40,143 +41,100 @@ func NewService(cfg *config.Config, logger log.ILogger, c shortURLCache, df data
 	}
 }
 
-// 长链转为短链
 func (s *shortUrlService) GetShortUrl(ctx context.Context, in *proto.Url) (*proto.Url, error) {
-	isPublic := in.IsPublic
-	if in.UserID != 0 {
-		isPublic = false
+	if in == nil || in.Url == "" || !utils.IsUrl(in.Url) {
+		return nil, status.Error(codes.InvalidArgument, "a valid URL is required")
+	}
+	if s.config == nil || s.kvCache == nil || s.urlMapDataFactory == nil {
+		return nil, status.Error(codes.FailedPrecondition, "short-url service is not configured")
 	}
 
-	if in.Url == "" || !utils.IsUrl(in.Url) {
-		err := zerror.NewByMsg("参数检查失败")
+	isPublic := in.IsPublic && in.UserID == 0
+	if !isPublic && in.UserID == 0 {
+		return nil, status.Error(codes.Unauthenticated, "a user ID is required for a private short URL")
+	}
+	store := s.urlMapDataFactory.NewUrlMapData(isPublic, in.UserID)
+	entity, err := store.GetByOriginal(ctx, in.Url)
+	if err != nil {
 		s.log.Error(err)
-		return nil, err
+		return nil, status.Error(codes.Internal, "could not read URL mapping")
 	}
-
-	store := s.urlMapDataFactory.NewUrlMapData(isPublic)
-	entity, err := store.GetByOriginal(in.Url)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		s.log.Error(err)
-		return nil, err
-	}
-
-	if entity == nil || entity.ShortKey == "" {
-		now := time.Now().Unix()
-		id, err := store.GenerateID(in.UserID, now)
-		if err != nil {
+	if entity == nil {
+		entity, err = store.Create(ctx, in.Url, time.Now().Unix())
+		if errors.Is(err, data.ErrDuplicateMapping) {
+			entity, err = store.GetByOriginal(ctx, in.Url)
+		}
+		if err != nil || entity == nil {
 			s.log.Error(err)
-			return nil, err
-		}
-		entity = &data.UrlMapEntity{
-			ID:          id,
-			ShortKey:    utils.ToBase62(id),
-			OriginalUrl: in.Url, // 只在新建时赋值
-			UpdateAt:    now,
-		}
-		if err := store.Update(*entity); err != nil {
-			s.log.Error(err)
-			return nil, err
+			return nil, status.Error(codes.Internal, "could not create URL mapping")
 		}
 	}
 
-	keyPrefix := ""
+	cacheKey := entity.ShortKey
 	domain := s.config.ShortURL.ShortDomain
 	if !isPublic {
-		keyPrefix = "user_"
+		cacheKey = "user_" + cacheKey
 		domain = s.config.ShortURL.UserShortDomain
 	}
-
-	key := keyPrefix + entity.ShortKey
-	if err := s.kvCache.Set(ctx, key, entity.OriginalUrl, cache.DefaultTTL); err != nil {
+	if err := s.kvCache.Set(ctx, cacheKey, entity.OriginalUrl, cache.DefaultTTL); err != nil {
 		s.log.Error(err)
-		return nil, err
+		return nil, status.Error(codes.Unavailable, "short-url cache is unavailable")
 	}
-
-	return &proto.Url{
-		Url:    domain + entity.ShortKey,
-		UserID: in.UserID,
-	}, nil
+	shortURL := joinDomain(domain, entity.ShortKey)
+	if !isPublic {
+		shortURL = joinDomain(joinDomain(domain, strconv.FormatInt(in.UserID, 10)), entity.ShortKey)
+	}
+	return &proto.Url{Url: shortURL, UserID: in.UserID}, nil
 }
 
-// 短链ID转为长链
 func (s *shortUrlService) GetOriginalUrl(ctx context.Context, in *proto.ShortKey) (*proto.Url, error) {
-	isPublic := in.IsPublic
-	if in.Key == "" {
-		err := zerror.NewByMsg("参数检查失败")
-		s.log.Error(err)
-		return nil, err
+	if in == nil {
+		return nil, status.Error(codes.InvalidArgument, "a short key is required")
 	}
-	id := utils.ToBase10(in.Key)
-	if id == 0 {
-		err := zerror.NewByMsg("参数检查失败")
-		s.log.Error(err)
-		return nil, err
+	id, err := utils.ParseBase62(in.Key)
+	if err != nil {
+		return nil, status.Error(codes.InvalidArgument, "invalid short key")
+	}
+	if s.kvCache == nil || s.urlMapDataFactory == nil {
+		return nil, status.Error(codes.FailedPrecondition, "short-url service is not configured")
 	}
 
-	keyPrefix := ""
+	isPublic := in.IsPublic && in.UserID == 0
+	if !isPublic && in.UserID == 0 {
+		return nil, status.Error(codes.Unauthenticated, "a user ID is required for a private short URL")
+	}
+	cacheKey := in.Key
 	if !isPublic {
-		keyPrefix = "user_"
+		cacheKey = "user_" + cacheKey
 	}
-	key := keyPrefix + in.Key
-
-	originalUrl, err := s.kvCache.Get(ctx, key)
+	originalURL, err := s.kvCache.Get(ctx, cacheKey)
 	if err != nil && !errors.Is(err, goredis.Nil) {
 		s.log.Error(err)
-		return nil, err
+		return nil, status.Error(codes.Unavailable, "short-url cache is unavailable")
 	}
 
-	store := s.urlMapDataFactory.NewUrlMapData(isPublic)
-	if originalUrl == "" {
-		if err := s.idFilter(ctx, id, isPublic); err != nil {
-			s.log.Error(err)
-			return nil, err
-		}
-		entity, err := store.GetByID(id)
+	store := s.urlMapDataFactory.NewUrlMapData(isPublic, in.UserID)
+	if errors.Is(err, goredis.Nil) || originalURL == "" {
+		entity, err := store.GetByID(ctx, id)
 		if err != nil {
 			s.log.Error(err)
-			return nil, err
+			return nil, status.Error(codes.Internal, "could not read URL mapping")
 		}
-		if entity == nil {
-			entity = &data.UrlMapEntity{}
+		if entity == nil || entity.OriginalUrl == "" {
+			return nil, status.Error(codes.NotFound, "short URL was not found")
 		}
-		originalUrl = entity.OriginalUrl
+		originalURL = entity.OriginalUrl
+		if err := s.kvCache.Set(ctx, cacheKey, originalURL, cache.DefaultTTL); err != nil {
+			s.log.Error(err)
+			return nil, status.Error(codes.Unavailable, "short-url cache is unavailable")
+		}
 	}
-
-	if err := s.kvCache.Set(ctx, key, originalUrl, cache.DefaultTTL); err != nil {
-		s.log.Error(err)
-		return nil, err
-	}
-	if err := store.IncrementTimes(id, 1, time.Now().Unix()); err != nil {
+	if err := store.IncrementTimes(ctx, id, 1, time.Now().Unix()); err != nil {
 		s.log.Warn(err)
 	}
-	return &proto.Url{
-		Url:    originalUrl,
-		UserID: in.UserID,
-	}, nil
+	return &proto.Url{Url: originalURL, UserID: in.UserID}, nil
 }
 
-func (s *shortUrlService) idFilter(ctx context.Context, id int64, isPublic bool) error {
-	key := "url_map_max_id"
-	if !isPublic {
-		key = "url_map_user_max_id"
-	}
-	idStr, err := s.kvCache.Get(ctx, key)
-	if err != nil && !errors.Is(err, goredis.Nil) {
-		s.log.Error(err)
-		return err
-	}
-	var res int64
-	if idStr != "" {
-		res, err = strconv.ParseInt(idStr, 10, 64)
-		if err != nil {
-			s.log.Error(err)
-			return err
-		}
-	}
-	if res < id {
-		err = zerror.NewByMsg("短链非法")
-		s.log.Error(err)
-		return err
-	}
-	return nil
+func joinDomain(domain, shortKey string) string {
+	return strings.TrimRight(domain, "/") + "/" + shortKey
 }

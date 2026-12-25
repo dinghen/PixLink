@@ -1,50 +1,248 @@
-# PixLink · 独立复刻 MediaHub
+# PixLink · 图片托管与短链服务
 
-**双击 [开始学习.cmd](开始学习.cmd)**，或运行 `python -B study.py --focus`。先看场景，猜一句。对照一处调用和判错行，再切回 GoLand 动手。写完点「复制验收请求」，发给项目里的 AI。页面不会运行 Go 或替你判定结果。
+> 基于 Go 构建的图片上传、对象存储与短链服务，独立复刻 MediaHub 的后端链路与工程化部署。
 
-卡住时先点「我卡住了」。第一次只提示，接着能复制只问一个卡点的问题。完全陌生就先看示范，按跟例记录。用「旁支先放下」暂存当前不影响预测的疑问。收卡后次日点「换例」，不翻源码先答一次。想从上次的 L3 试起，可以直接在「换例」里选它。页底近 7 天只数收卡后隔天首次作答的自评。提前试过或反复练习的同题不计入这个数字。
+![Go](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white)
+![Gin](https://img.shields.io/badge/Gin-1.12-008CDD?logo=gin&logoColor=white)
+![gRPC](https://img.shields.io/badge/gRPC-1.86-244c5a?logo=grpc)
+![MySQL](https://img.shields.io/badge/MySQL-8.4-4479A1?logo=mysql&logoColor=white)
+![Redis](https://img.shields.io/badge/Redis-7.4-DC382D?logo=redis&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
 
-不带卡号时，`python study.py` 从[进度](docs/progress.md)和最近 5 笔提交建议续学位置。专注页优先恢复本浏览器的断点，点「换卡」可看项目建议。`python study.py L4 --focus` 指定卡号。文本开卡只读，专注页在本机用户目录生成同一份离线 HTML。记录仅存于当前浏览器的本地存储，清理数据或换浏览器可能丢失，可从页底导出。页面不联网、不改项目进度或 Git。
+## 项目简介
 
-计时可选。点开始后随步骤切换，切回编辑器仍计时，到点暂停。单步默认 2、4、12、5 分钟。同一类卡的某一步累计至少 3 个有效样本后，按最近至多 12 次计时的中位数调整。跟例、未计时、少于 15 秒的步骤不参与。等 AI 或离开电脑时暂停，漏计会使估时偏短。
+PixLink 是一个面向图片托管场景的 Go 后端项目：用户上传图片后，服务完成图片格式校验、MD5 摘要计算、对象存储上传，并通过内部短链服务生成公开或私有短链；访问短链时优先读取 Redis 缓存，未命中再回查 MySQL，最终返回 302 跳转到原始图片地址。
 
-| 现在想做什么 | 命令 |
+项目采用 HTTP API + gRPC 短链服务的拆分结构，覆盖了从接口开发、鉴权、数据持久化、缓存、容器化到本地编排的完整链路，用于系统化实践 Go 后端工程能力。
+
+## 功能特性
+
+- **图片上传**：`multipart/form-data` 接收 `file` 字段，校验 GIF/JPEG/PNG 真实图片格式，按 MD5 生成文件名与对象路径。
+- **对象存储抽象**：通过 `storage.Storage` / `StorageFactory` 接口对接腾讯云 COS，上传时携带 `Content-MD5`，返回 CDN 或 Bucket 地址。
+- **短链生成与解析**：短码为自增 ID 的 Base62 编码；支持公开短链与用户私有短链两套映射、域名和 Redis key 命名空间。
+- **数据库设计**：`url_map` / `url_map_user` 两张表通过唯一索引约束 `short_key`、`original_url`（用户维度增加 `user_id`）；创建映射使用事务，遇到并发唯一键冲突时回查已有记录。
+- **缓存优先读取**：Redis cache-aside 模式，key 为 `shorturl_<short_key>` / `shorturl_user_<short_key>`，value 为原始长链 URL，带 TTL；Redis 异常与缓存 miss 区分处理。
+- **鉴权**：
+  - HTTP API 使用 Bearer Token 调用外部用户中心校验身份，`/health` 匿名放行；
+  - gRPC 服务通过 Unary/Stream Server Interceptor 校验 `authorization: Bearer <token>` metadata，gRPC Health Check 方法豁免；
+  - gRPC 客户端通过 Unary Client Interceptor 统一注入 Bearer Token。
+- **服务可靠性**：统一错误模型、Logrus 日志封装与轮转、请求超时、HTTP/gRPC 优雅退出、启动时配置校验与 MySQL/Redis 连通性检查。
+- **可测试入口**：路由、存储、短链客户端、短链存储与缓存均通过接口/依赖注入装配，支持本地替身和离线验收。
+- **容器化部署**：多阶段 Dockerfile、非 root 运行用户、Compose 编排 API / 短链服务 / MySQL / Redis / Nginx 前端，带健康检查与数据卷。
+
+## 系统架构
+
+```mermaid
+flowchart LR
+    B[Browser] --> N[Nginx :80]
+    N -->|/api/*| A[MediaHub API :8080]
+    N -->|/p/* /u/*| S[shorturl HTTP :8081]
+    N -->|静态资源| W[Vue 前端]
+
+    A -->|Bearer 用户 Token| U[外部用户中心]
+    A -->|PUT 图片| C[(腾讯云 COS)]
+    A -->|gRPC GetShortUrl| G[shorturl gRPC :50052]
+
+    S --> SVC[ShortURL Service]
+    G --> SVC
+    SVC --> R[(Redis)]
+    SVC --> M[(MySQL)]
+```
+
+- **API 服务**（`cmd/main.go`）：Gin HTTP 服务，提供首页数据、图片上传、鉴权中间件和静态资源处理；上传成功后通过 gRPC 调用短链服务获取短链。
+- **短链服务**（`cmd/shorturl-server/main.go`）：同时提供 gRPC 接口（短链生成/解析）与 HTTP 跳转接口（`/p/{short_key}`、`/u/{user_id}/{short_key}`），内置 gRPC Health 服务。
+- **MySQL**：存储短链映射与访问计数；**Redis**：缓存短链到原始 URL 的映射。
+- **外部依赖**：用户中心 HTTP 服务与腾讯云 COS 需要由部署环境提供；Compose 中缺失必需配置会直接拒绝启动。
+
+## 短链设计
+
+### 公开与私有短链
+
+| 类型 | 条件 | MySQL 表 | Redis key（含前缀） | 返回短链 |
+| --- | --- | --- | --- | --- |
+| 公开 | `isPublic=true && userID=0` | `url_map` | `shorturl_<short_key>` | `<shortDomain>/<short_key>` |
+| 私有 | `userID != 0` | `url_map_user` | `shorturl_user_<short_key>` | `<userShortDomain>/<userID>/<short_key>` |
+
+- 公开短链切换域名时只改配置；私有短链在 URL 路径中携带 `user_id`，并在 SQL 层按 `user_id` 隔离读写。
+- Redis 中保存的是**原始长链 URL**（不是完整短链）；完整短链由配置域名与短码拼接得到。
+- 短链解析流程：`Base62 解码 → 查 Redis → 命中则刷新/返回；未命中则查询 MySQL → 回填 Redis → 更新访问次数 → 302 跳转`。
+
+### 数据库表
+
+- `mediahub.url_map`：`id`、`short_key`、`original_url`、`times`、`create_at`、`update_at`。
+- `mediahub.url_map_user`：额外包含 `user_id`。
+- 初始化脚本：`sql/create_db.sql`；已有旧库升级唯一索引前请先按 `sql/migrations/001_url_map_unique_indexes.sql` 的注释检查重复数据。
+
+## 技术栈
+
+| 类别 | 技术 |
 | --- | --- |
-| 纸笔先猜，再看测试片段与答案 | `python study.py L4` · `python study.py L4 --full` |
-| 从头看路线，或跳到某一张卡 | `python study.py --list` · `python study.py L2` |
-| 初次遇到某个库，想看最小例子 | `python study.py --quick logrus` |
-| 根据概念找到该学的卡 | `python study.py --find caller` |
-| 只刷新本卡的 Git 命令 | `python study.py G1.3 --git` |
+| 语言与框架 | Go 1.27、Gin、gRPC / Protobuf |
+| 存储 | MySQL 8.4（`database/sql` + go-sql-driver/mysql）、Redis 7.4（go-redis/v9） |
+| 配置与日志 | Viper（YAML + 环境变量覆盖）、Logrus + lumberjack 轮转 |
+| 对象存储 | 腾讯云 COS Go SDK（通过 `Storage` 接口可替换） |
+| 前端 | Vue 3、TypeScript、Vite、Nginx |
+| 部署 | Docker 多阶段构建、Docker Compose、Nginx 反向代理 |
+| 测试辅助 | Go `testing`、go-sqlmock、miniredis、bufconn |
 
-**只想用 GoLand 阅读**　[全部执行卡](docs/cards.md) · [按需速查](docs/quick.md) · [测试入口和依赖](docs/interfaces.md) · [Git 清单](docs/git.md) · [G0 对照](docs/baseline.md)
+## 目录结构
 
-## 学习路线
+```text
+.
+├── cmd/
+│   ├── main.go                  # MediaHub HTTP API 入口
+│   └── shorturl-server/main.go  # 短链 gRPC + HTTP 服务入口
+├── controller/                  # 首页、上传处理器
+├── middleware/                  # CORS、用户鉴权中间件
+├── pkg/
+│   ├── config/                  # 配置加载、环境变量覆盖
+│   ├── db/                      # MySQL / Redis 客户端构造
+│   ├── log/                     # 日志接口与轮转输出
+│   ├── router/                  # Gin 路由装配
+│   ├── storage/                 # 存储接口与 COS 实现
+│   ├── utils/                   # 图片校验、MD5、URL/Base62 工具
+│   └── zerror/                  # 统一错误模型
+├── services/shorturl/
+│   ├── proto/                   # 短链 gRPC 协议
+│   ├── client.go                # gRPC 客户端（拦截器注入 Token）
+│   └── server/
+│       ├── server.go            # 短链业务实现
+│       ├── http.go              # 短链 HTTP 跳转入口
+│       ├── cache/               # Redis 缓存适配器
+│       ├── data/                # MySQL 数据访问层
+│       └── interceptor/         # gRPC 鉴权拦截器
+├── sql/
+│   ├── create_db.sql            # 初始化表结构
+│   └── migrations/              # 旧库唯一索引迁移脚本
+├── deploy/
+│   ├── compose.yaml             # 本地/服务器 Compose 编排
+│   ├── Dockerfile.api
+│   ├── Dockerfile.shorturl
+│   ├── config/                  # 容器配置模板（凭据留空，由环境变量覆盖）
+│   └── .env.example             # 环境变量示例（复制为 .env 使用）
+└── mediahub-web/                # Vue 3 前端与 Nginx 配置
+```
 
-首轮优先完成到 **R6 本地后端链路**。下表是原有五天规划，按顺序参考即可。AI 把相邻实验并入功能验收，学习者按屏幕的下一卡继续。前端、数据库辅助包和部署可分开处理。R6 不代表真实外部服务已接通。
+## 快速开始
 
-| 天 | 卡片目标 | 当天完成标准 |
+### 方式一：Docker Compose（推荐）
+
+前置条件：Linux 服务器或本机安装 Docker Engine 与 Compose 插件，并准备：
+
+- 一个可访问的外部用户中心服务（实现下文“用户中心接口契约”）；
+- 腾讯云 COS 的 API SecretId / SecretKey / Bucket URL；
+- 短链服务共用的 Bearer Token。
+
+```sh
+cp deploy/.env.example deploy/.env
+# 编辑 deploy/.env，填入 MySQL、Redis、Token、用户中心和 COS 配置
+docker compose --env-file deploy/.env -f deploy/compose.yaml config --quiet
+docker compose --env-file deploy/.env -f deploy/compose.yaml up -d --build
+docker compose --env-file deploy/.env -f deploy/compose.yaml ps
+```
+
+启动后：
+
+- 浏览器访问 `http://<服务器地址>:<WEB_PORT>`（默认 `WEB_PORT=8080`）；
+- HTTP 探活：`curl -f http://<服务器地址>:8080/health`（经 Nginx 转发到 API）；
+- 短链服务探活：`docker compose --env-file deploy/.env -f deploy/compose.yaml exec shorturl /app/shorturl-server -healthcheck -listen 127.0.0.1:50052`；
+- 查看日志：`docker compose --env-file deploy/.env -f deploy/compose.yaml logs -f api shorturl`；
+- 停止服务：使用 `down`，不要使用 `down -v`（避免删除 MySQL/Redis 数据卷）。
+
+`deploy/.env` 中主要变量：
+
+| 变量 | 说明 |
+| --- | --- |
+| `MYSQL_ROOT_PASSWORD` / `MYSQL_APP_PASSWORD` | MySQL root 与应用账号密码（必需） |
+| `MYSQL_APP_USER` | MySQL 应用账号，默认 `mediahub` |
+| `REDIS_PASSWORD` | Redis 密码（必需） |
+| `SHORTURL_ACCESS_TOKEN` | API 与短链服务共用的 Bearer Token（必需） |
+| `PUBLIC_SHORT_DOMAIN` | 公开短链前缀，以 `/p` 结尾，如 `http://<host>:8080/p` |
+| `USER_SHORT_DOMAIN` | 私有短链前缀，以 `/u` 结尾，如 `http://<host>:8080/u` |
+| `USER_SERVICE_ADDRESS` | 用户中心地址（容器内可访问，必需） |
+| `COS_SECRET_ID` / `COS_SECRET_KEY` / `COS_BUCKET_URL` | COS API 凭据与桶地址（必需，不能使用网页控制台登录密码） |
+| `COS_CDN_DOMAIN` | 可选 CDN 域名 |
+| `WEB_PORT` | Nginx 对外发布端口，默认 `8080` |
+
+> 首次启动时 MySQL 容器会执行 `sql/create_db.sql` 初始化库表。已有数据卷不会重复初始化；旧库升级请先处理重复短码/重复 URL，再按 `sql/migrations/001_url_map_unique_indexes.sql` 迁移。
+
+### 方式二：本地运行
+
+前置条件：Go 1.27+、MySQL 8、Redis 7、Node.js 22（仅前端构建需要）。
+
+1. 初始化数据库并启动 MySQL、Redis：
+
+```sh
+mysql -uroot -p < sql/create_db.sql
+```
+
+2. 复制配置模板并填写本地值（本地配置文件已被 `.gitignore` 忽略，不会提交）：
+
+```sh
+cp deploy/config/shorturl.yaml shorturl.config.yaml
+cp deploy/config/mediahub.yaml dev.config.yaml
+```
+
+3. 启动短链服务与 API：
+
+```sh
+go run ./cmd/shorturl-server -config shorturl.config.yaml
+go run ./cmd -config dev.config.yaml
+```
+
+4. 前端构建（可选）：
+
+```sh
+cd mediahub-web
+npm ci
+npm run build
+```
+
+本地配置也支持通过 `PIXLINK_*` 环境变量覆盖关键字段（如 `PIXLINK_MYSQL_DSN`、`PIXLINK_REDIS_HOST`、`PIXLINK_REDIS_PORT`、`PIXLINK_REDIS_PASSWORD`、`PIXLINK_SHORTURL_ACCESS_TOKEN`、`PIXLINK_DEPENDON_USER_ADDRESS`、`PIXLINK_COS_*` 等），详见 `pkg/config/config.go`。
+
+## API 概览
+
+| 入口 | 方法 | 说明 |
 | --- | --- | --- |
-| 1 | G0–G3、I1–I2、U1 | 启动、路由、中间件、首页契约和上传接口就绪 |
-| 2 | G4.1–G5、C1–C2、L0–L2 | 上传失败路径通过，配置和日志基础可用 |
-| 3 | L3–L6、E1–E2、A1–A2 | 日志、错误模型和身份链闭合 |
-| 4 | U2–U5、R1–R4 | 上传成功路径接本地 COS/gRPC，协议可调用 |
-| 5 | R5–R6 | 启动入口走完整离线上传链，AI 做阶段回归并列出未覆盖项 |
+| `/health` | GET | 探活，返回 200 空响应体（经 API 或 Nginx 转发） |
+| `/api/v1/home` | GET | 首页轮播与图片列表数据 |
+| `/api/v1/file/upload` | POST | 上传图片，`multipart/form-data` 字段 `file`，需 `Authorization: Bearer <token>`；成功返回 `{"url":"..."}` |
+| `/p/{short_key}` | GET | 公开短链跳转（短链服务 HTTP 端口，经 Nginx `/p/` 转发） |
+| `/u/{user_id}/{short_key}` | GET | 私有短链跳转（经 Nginx `/u/` 转发） |
+| gRPC `ShortUrl.GetShortUrl` | - | 内部接口，通过 Bearer Token metadata 鉴权 |
+| gRPC `ShortUrl.GetOriginalUrl` | - | 内部接口，通过 Bearer Token metadata 鉴权 |
+| gRPC `grpc.health.v1.Health/Check` | - | gRPC 健康检查，免除鉴权 |
 
-到 R6 的卡片时间约 15.4 小时，是规划值，不是完成保证。每天余下时间留给实现、AI 验收和卡点。若进度落后，先跳过 F、D、P 与 X，不缩减 R6 验收。
+### 用户中心接口契约
 
-| 阶段 | 打开第一张 | 本阶段要证明什么 |
-| --- | --- | --- |
-| 入口 | [G1.1](docs/cards.md#g1-1) | 实际启动程序与测试使用同一套路由，首页、预检、静态请求能解释 |
-| 上传前置 | [I1](docs/cards.md#i1) | 工厂和上传可替换，非法图片或存储失败时及时停止 |
-| 基础组件 | [C1](docs/cards.md#c1) · [L0](docs/cards.md#l0) · [E1](docs/cards.md#e1) | 配置、日志和错误的生命周期可验证 |
-| 鉴权与存储 | [A1](docs/cards.md#a1) · [U2](docs/cards.md#u2) | 本地用户中心及存储替身能观察调用顺序 |
-| 短链 | [R1](docs/cards.md#r1) | 上传经过本地 COS 与 gRPC 返回短链，失败反馈准确 |
-| 客户端与部署 | [F1](docs/cards.md#f1) · [D1](docs/cards.md#d1) · [P1](docs/cards.md#p1) | 浏览器、数据库辅助包和部署分别有证据。仓内路线到 P3 结束 |
+HTTP 鉴权中间件会向 `USER_SERVICE_ADDRESS` 发起请求：
 
-## 每次只做一个判断
+```text
+GET {USER_SERVICE_ADDRESS}/api/v1/login/check/auth?access_token=<token>
+```
 
-遇到陌生 API 先查速查，够用即停。每卡保留一个设计问题，能说清关键取舍即可。AI 从共享仓库查差异、补反例并完成实测。无需粘贴 diff 或手填测试报告。需要记录时加“并更新进度”。角色与权限见 [AGENTS.md](AGENTS.md)。
+- 返回 `200` 且响应体为 `{"id": 1, "name": "...", "avatar_url": "..."}` 时认证通过；
+- 返回 `401` 时 API 返回 `401`；上游超时/不可用时返回 `504` / `502`。
 
-视频可先快进浏览目录，每一章只记对应任务号。遇到具体问题再看相关演示，能预测下一次代码行为就暂停。看完一节不等于完成任务。找章节用 [课程映射](../mediahub_src/docs/replication/10-Go5.6课程与仓库映射.md)，不猜课时与时间戳。
+## 测试与验证
 
-运行手册只依赖 Python 3.9+ 标准库。执行 Go 检查时需要练习仓库的 Go 工具链和已下载的相关依赖。测试不会自动安装依赖、写进度或操作 Git 索引。测试加载发生在临时目录，正常结束后自动清理。原项目位于同级 `mediahub_src`，缺少它仍可读卡和运行练习测试。
+```sh
+# Go 编译与测试
+go test -mod=readonly ./...
+
+# 前端生产构建
+cd mediahub-web && npm ci && npm run build
+
+# Compose 配置校验（需要准备 deploy/.env）
+docker compose --env-file deploy/.env -f deploy/compose.yaml config --quiet
+```
+
+- 开发阶段配套的离线验收用例保存在 `testdata/`（默认被 `.gitignore` 排除，可按需在本地启用）。
+- 已验证范围：Go 包编译、离线验收测试、前端构建、Compose 配置解析、Linux amd64 交叉编译。
+- 需要在具备环境的机器上补充验证：Docker 镜像实际构建与启动、真实用户中心与 COS 凭据下的端到端上传、`go test -race`（需 CGO 工具链）。
+
+## 已知限制与后续计划
+
+- 用户中心与 COS 属于外部依赖，仓库不包含其实现与真实凭据；本地体验上传需要先接入可用的用户中心和对象存储。
+- 当前为单进程 API + 单短链服务实例的 Compose 部署，后续可扩展为多实例、读写分离与监控告警。
+- 后续计划：补充仓库内标准单元测试与 GitHub Actions CI、增加 Prometheus 指标与链路追踪、提供本地对象存储替身以便离线端到端演示。

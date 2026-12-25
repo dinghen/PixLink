@@ -128,11 +128,43 @@ fmt.Print(buf.String())
 
 ## D1 D2 D3 · database/sql / Redis / DDL
 
-`sql.Open` 只构造句柄。`db.Stats()` 观察连接数。Redis 的 `Ping(ctx).Err()` 说明一次探测结果。普通 INDEX 不保证唯一性。遇到这三个组件先确认请求链是否接入，再决定是否需要真实服务。
+`sql.Open` 只构造句柄。`db.Stats()` 观察连接数。Redis 的 `Ping(ctx).Err()` 说明一次探测结果。D1–D3 核对数据库和 Redis 的接线，再进入短链服务。
+
+MySQL 使用 `mysql.Open(*config.Config)` 构造句柄，调用方负责 `PingContext` 和 `Close`。空 DSN 返回配置错误。虚构 DSN 只能证明句柄和连接池参数已构造，不能证明数据库可连。
+
+Redis 使用 go-redis client，由服务入口创建并在退出时关闭。client 自己管理连接池。测试用 miniredis 和独立 `NewClient`。短链 adapter 自己加 `shorturl_`，业务 key 不重复加前缀。
+
+DDL 对公开 short_key 和 original_url 分别设唯一键。用户表按 user_id 与 short_key、original_url 组合唯一。旧数据库卷不会自动重放初始化 SQL，需要检查重复数据后运行迁移脚本。
+
+## S1 · Base62 与 URL
+
+短码字符表决定余数到字符的映射。先用往返测试检查 `ToBase62` 与 `ParseBase62`。解析会拒绝空值、非法字符和 int64 溢出。`IsUrl` 只接受 HTTP 和 HTTPS。
+
+## S2 · database/sql 适配器
+
+`sqlmock.New()` 提供不连接数据库的 `*sql.DB`。用 `ExpectQuery`、`ExpectExec`、事务和 commit expectation 锁定 SQL 与顺序。表名来自固定常量，值使用占位符。`sql.ErrNoRows` 映射为 nil entity。
+
+## S3 · Redis KV adapter
+
+`ShortURLCache` 持有 `goredis.Cmdable` 和自己的 prefix。`Get(ctx, key)` 与 `Set(ctx, key, val, ttl)` 都加且只加一次 prefix，`ttl` 为 `time.Duration`。保留 `redis.Nil` 供 service 判断 miss，连接和超时错误照常返回。没有外层 CacheFactory 或 `Destroy()`。
+
+## S4 S5 · 短链生成与解析
+
+service 只依赖 Get/Set 最小接口，cache 由装配处创建后注入。生成路径先按 `UserID` 决定 private，再查原 URL。新记录在一个事务中写入 ID、Base62 短码和原始 URL。解析路径用 `errors.Is(err, redis.Nil)` 判断 miss，再查库、回填和计数。Redis 连接错误直接返回。访问次数失败记录 warning。私有短链 URL 带 user ID 路径段。
+
+## S6 S7 · gRPC auth 与装配
+
+`metadata.FromIncomingContext` 读取入站 `authorization`。Unary health Check 有明确豁免。`grpc.NewServer` 的 interceptor 和 service 注册都要在可测试构造函数中完成。`GetServiceInfo` 只证明注册，不能证明 RPC 业务成功。
+
+## S8 · bufconn 闭环
+
+`bufconn.Listen` 把 gRPC client 和 server 放进同一进程。它适合验证 proto、metadata、认证、生成和解析的调用链。HTTP handler 另验 /p 与 /u 的 302。它不覆盖 TCP 端口、Docker 网络、MySQL、Redis 或配置挂载。
 
 ## P1 P2 P3 · Docker / WORKDIR / COPY
 
-先画 build context 到最终镜像的路径映射。`COPY --from` 读取上一构建阶段。`WORKDIR` 影响相对路径。核查 .dockerignore 和配置挂载后才在练习仓库构建。浏览器资源、探活和真实依赖分别验收。
+先画 build context 到最终镜像的路径映射。`COPY --from` 读取上一构建阶段。`WORKDIR` 影响相对路径。核查 .dockerignore 和运行时环境后再构建。浏览器资源、探活和真实依赖分别验收。
+
+API 镜像包含 `/app/mediahub` 和 `/app/config/mediahub.yaml`。短链镜像包含 `/app/shorturl-server` 和 `/app/config/shorturl.yaml`，同时提供 gRPC health 与 HTTP redirect。Compose 通过环境变量注入密钥，前端镜像只发布 Nginx 入口。
 
 ## Git · AM / untracked / staged
 

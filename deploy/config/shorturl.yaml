@@ -1,0 +1,33 @@
+http:
+  ip: 0.0.0.0
+  port: 8080
+  mode: release
+mysql:
+  dsn: ""
+  maxlifetime: 1800
+  maxopenconn: 50
+  maxidleconn: 10
+redis:
+  host: redis
+  port: 6379
+  pwd: ""
+log:
+  level: info
+  logPath: ""
+cos:
+  secretid: ""
+  secretkey: ""
+  cdndomain: ""
+  bucketurl: ""
+dependOn:
+  shortUrl:
+    address: shorturl:50052
+    accesstoken: ""
+  user:
+    address: ""
+shortUrl:
+  accessToken: ""
+  shortDomain: http://localhost:8080/p
+  userShortDomain: http://localhost:8080/u
+  listenAddress: 0.0.0.0:50052
+  httpListenAddress: 0.0.0.0:8081

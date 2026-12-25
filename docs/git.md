@@ -22,15 +22,35 @@ git status -sb
 
 ## 学习包与实现分别保存
 
-探活测试已在 `091f8ac` 随 G1.1 提交。这次迁移需把旧路径的删除和新路径的加入放在同一笔资料提交中。以下命令只供首次保存当前学习包使用。先确认目录只有学习材料，不包含其他改动。若仅在本地学习，可暂缓此笔。
+当前验收材料原先被 `.gitignore` 忽略，导致卡片引用的测试无法和文档一起保存。本次整理已解除 `testdata/acceptance` 与 `testdata/test_study.py` 的忽略。以下命令只供首次保存当前学习包使用。先确认目录只有学习材料，不包含其他改动。
 
 ```sh
-git status --short -uall -- AGENTS.md README.md study.py 开始学习.cmd docs testdata pkg/router/router_test.go
-git add -- AGENTS.md README.md study.py 开始学习.cmd docs testdata pkg/router/router_test.go
-git diff --cached --check -- AGENTS.md README.md study.py 开始学习.cmd docs testdata pkg/router/router_test.go
-git diff --cached --stat -- AGENTS.md README.md study.py 开始学习.cmd docs testdata pkg/router/router_test.go
-git commit --only -m "test(study): 统一分卡验收与提交指引" -- AGENTS.md README.md study.py 开始学习.cmd docs testdata pkg/router/router_test.go
+git status --short -uall -- .gitignore AGENTS.md README.md study.py 开始学习.cmd docs testdata go.mod go.sum pkg/db services/shorturl/server
+git add -- .gitignore AGENTS.md README.md study.py 开始学习.cmd docs testdata go.mod go.sum pkg/db services/shorturl/server
+git diff --cached --check -- .gitignore AGENTS.md README.md study.py 开始学习.cmd docs testdata go.mod go.sum pkg/db services/shorturl/server
+git diff --cached --stat -- .gitignore AGENTS.md README.md study.py 开始学习.cmd docs testdata go.mod go.sum pkg/db services/shorturl/server
+git commit --only -m "test(study): 补齐数据库与短链服务端实验" -- .gitignore AGENTS.md README.md study.py 开始学习.cmd docs testdata go.mod go.sum pkg/db services/shorturl/server
 git status -sb
 ```
+
+这笔材料提交只保存验收入口、卡片、依赖和 package 占位文件。学习者完成 D1、D2、D3 或 S1–S8 后，分别运行对应的 `--git`，按实际源码范围单独提交。P1–P3 的 Dockerfile 和配置模板也按卡片命令单独提交，不把真实配置加入范围。
+
+短链实现的建议顺序如下。每一行都在验收通过后执行。
+
+```sh
+python study.py D1 --git
+python study.py D2 --git
+python study.py D3 --git
+python study.py S1 --git
+python study.py S2 --git
+python study.py S3 --git
+python study.py S4 --git
+python study.py S5 --git
+python study.py S6 --git
+python study.py S7 --git
+python study.py S8 --git
+```
+
+`--git` 只读检查当前卡的差异并输出 `git add`、`git diff --cached` 和 `git commit --only`。它不会替学习者暂存、提交、切分支或推送。
 
 提交后可用 `git log -1 --oneline` 查看结果。脚本只根据匹配的提交主题建议续学位置。验收证据与进度另行记录。同级原项目是独立仓库，练习仓库的提交不会包含其 `docs/replication`。

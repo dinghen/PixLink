@@ -2,6 +2,7 @@ package controller
 
 import (
 	"bytes"
+	"context"
 	"encoding/hex"
 	"fmt"
 	"io"
@@ -13,7 +14,9 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-func NewUploadHandler(sf storage.StorageFactory, shorten func(string, int64, bool) (string, error)) gin.HandlerFunc {
+type ShortenFunc func(context.Context, string, int64, bool) (string, error)
+
+func NewUploadHandler(sf storage.StorageFactory, shorten ShortenFunc) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		fileheader, err := c.FormFile("file")
 		if err != nil {
@@ -55,7 +58,7 @@ func NewUploadHandler(sf storage.StorageFactory, shorten func(string, int64, boo
 			return
 		}
 
-		shortUrl, err := shorten(varUrl, userId, userId == 0)
+		shortUrl, err := shorten(c.Request.Context(), varUrl, userId, userId == 0)
 
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{})

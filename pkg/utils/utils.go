@@ -6,6 +6,10 @@ import (
 	"io"
 	"net/url"
 	"strings"
+
+	_ "image/gif"
+	_ "image/jpeg"
+	_ "image/png"
 )
 
 func IsImage(data io.Reader) bool {

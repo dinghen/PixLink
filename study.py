@@ -8,6 +8,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import webbrowser
 
 ROOT = Path(__file__).resolve().parent
@@ -182,7 +183,14 @@ def focus_page(cards, key, directory=None):
     data = json.dumps(focus_data(cards, key), ensure_ascii=False).replace("<", "\\u003c")
     with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=directory, delete=False) as tmp:
         tmp.write(template.replace("__STUDY_DATA__", data))
-    os.replace(tmp.name, path)
+    for attempt in range(6):
+        try:
+            os.replace(tmp.name, path)
+            break
+        except PermissionError:
+            if attempt == 5:
+                raise
+            time.sleep(0.02 * (attempt + 1))
     return path
 
 
@@ -210,14 +218,23 @@ def source_path(path):
         return False
     return (path in {"go.mod", "go.sum", ".dockerignore", "Dockerfile",
                      "mediahub-web/Dockerfile", "mediahub-web/package.json",
-                     "mediahub-web/package-lock.json"}
+                     "mediahub-web/package-lock.json", "mediahub-web/default.conf",
+                     "deploy/compose.yaml", "deploy/Dockerfile.api",
+                     "deploy/Dockerfile.shorturl", "deploy/config/mediahub.yaml",
+                     "deploy/config/shorturl.yaml", "deploy/.env.example",
+                     "sql/migrations/001_url_map_unique_indexes.sql"}
+            or path.endswith(("/Dockerfile", "/.dockerignore"))
             or path.endswith((".go", ".proto", ".sql", ".ts", ".js", ".vue", ".css", ".html")))
 
 
 def preview_paths(scope, examples):
     root_files = {"go.mod", "go.sum", ".dockerignore", "Dockerfile",
                   "mediahub-web/Dockerfile", "mediahub-web/package.json",
-                  "mediahub-web/package-lock.json"}
+                  "mediahub-web/package-lock.json", "mediahub-web/default.conf",
+                  "deploy/compose.yaml", "deploy/Dockerfile.api",
+                  "deploy/Dockerfile.shorturl", "deploy/config/mediahub.yaml",
+                  "deploy/config/shorturl.yaml", "deploy/.env.example",
+                  "sql/migrations/001_url_map_unique_indexes.sql"}
     paths = [path for item in examples for path in item.split()]
     paths.extend(item for item in scope.split() if item in root_files)
     if not paths and (scope.startswith(("docs/", "testdata/")) or source_path(scope)):

@@ -1,122 +1,186 @@
 package data
 
 import (
+	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 
-	"github.com/dinghen/PixLink/pkg/log"
+	"github.com/dinghen/PixLink/pkg/utils"
+	mysqldriver "github.com/go-sql-driver/mysql"
 )
+
+const (
+	publicTable  = "url_map"
+	privateTable = "url_map_user"
+)
+
+var ErrNotFound = errors.New("url mapping not found")
+var ErrDuplicateMapping = errors.New("URL mapping already exists")
 
 type UrlMapEntity struct {
 	ShortKey    string
 	ID          int64
+	UserID      int64
 	OriginalUrl string
+	Times       int64
 	UpdateAt    int64
-	CreatAt     int64
+	CreateAt    int64
 }
 
 type UrlMapData interface {
-	GenerateID(int64, int64) (int64, error)
-	GetByOriginal(url string) (*UrlMapEntity, error)
-	Update(entity UrlMapEntity) error
-	IncrementTimes(int64, int64, int64) error
-	GetByID(id int64) (*UrlMapEntity, error)
+	GetByOriginal(context.Context, string) (*UrlMapEntity, error)
+	Create(context.Context, string, int64) (*UrlMapEntity, error)
+	IncrementTimes(context.Context, int64, int64, int64) error
+	GetByID(context.Context, int64) (*UrlMapEntity, error)
 }
 
 type UrlMapDataFactory interface {
-	NewUrlMapData(isPublic bool) UrlMapData
+	NewUrlMapData(isPublic bool, userID int64) UrlMapData
 }
 
-type UrlMapDataFactoryIml struct {
-	log log.ILogger
-	db  *sql.DB
+type urlMapDataFactory struct {
+	db *sql.DB
 }
 
-func NewUrlMapDataFactory(logger log.ILogger, db *sql.DB) *UrlMapDataFactoryIml {
-	return &UrlMapDataFactoryIml{
-		log: logger,
-		db:  db,
+func NewUrlMapDataFactory(db *sql.DB) UrlMapDataFactory {
+	return &urlMapDataFactory{db: db}
+}
+
+func (f *urlMapDataFactory) NewUrlMapData(isPublic bool, userID int64) UrlMapData {
+	table := publicTable
+	if !isPublic {
+		table = privateTable
 	}
+	return &urlMapData{db: f.db, table: table, isPublic: isPublic, userID: userID}
 }
 
-func (f *UrlMapDataFactoryIml) NewUrlMapData(isPublic bool) UrlMapData {
-	if isPublic {
-		return &urlMapDataPublic{db: f.db}
-	}
-	return &urlMapDataPrivate{db: f.db}
+type urlMapData struct {
+	db       *sql.DB
+	table    string
+	isPublic bool
+	userID   int64
 }
 
-func scanQriginalUrl(row *sql.Row) (*UrlMapEntity, error) {
-	var original sql.NullString
-	if err := row.Scan(&original); err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return nil, err
+func (d *urlMapData) GetByOriginal(ctx context.Context, originalURL string) (*UrlMapEntity, error) {
+	query := fmt.Sprintf("SELECT id, short_key, original_url FROM %s WHERE original_url = ?", d.table)
+	args := []any{originalURL}
+	if !d.isPublic {
+		query += " AND user_id = ?"
+		args = append(args, d.userID)
 	}
-	entity := &UrlMapEntity{}
-	if original.Valid {
-		entity.OriginalUrl = original.String
+	query += " LIMIT 1"
+
+	entity := new(UrlMapEntity)
+	if !d.isPublic {
+		entity.UserID = d.userID
+	}
+	err := d.db.QueryRowContext(ctx, query, args...).Scan(&entity.ID, &entity.ShortKey, &entity.OriginalUrl)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("find URL mapping: %w", err)
 	}
 	return entity, nil
 }
 
-// public
-type urlMapDataPublic struct {
-	db *sql.DB
+func (d *urlMapData) Create(ctx context.Context, originalURL string, now int64) (*UrlMapEntity, error) {
+	tx, err := d.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("begin URL mapping transaction: %w", err)
+	}
+	defer tx.Rollback()
+
+	query := fmt.Sprintf("INSERT INTO %s (create_at, update_at) VALUES (?, ?)", d.table)
+	args := []any{now, now}
+	if !d.isPublic {
+		query = fmt.Sprintf("INSERT INTO %s (user_id, create_at, update_at) VALUES (?, ?, ?)", d.table)
+		args = []any{d.userID, now, now}
+	}
+	result, err := tx.ExecContext(ctx, query, args...)
+	if err != nil {
+		return nil, wrapDuplicate(err)
+	}
+	id, err := result.LastInsertId()
+	if err != nil {
+		return nil, fmt.Errorf("read URL mapping ID: %w", err)
+	}
+	entity := &UrlMapEntity{
+		ID:          id,
+		UserID:      d.userID,
+		ShortKey:    utils.ToBase62(id),
+		OriginalUrl: originalURL,
+		CreateAt:    now,
+		UpdateAt:    now,
+	}
+	query = fmt.Sprintf("UPDATE %s SET short_key = ?, original_url = ?, update_at = ? WHERE id = ?", d.table)
+	args = []any{entity.ShortKey, entity.OriginalUrl, entity.UpdateAt, entity.ID}
+	if !d.isPublic {
+		query += " AND user_id = ?"
+		args = append(args, d.userID)
+	}
+	updated, err := tx.ExecContext(ctx, query, args...)
+	if err != nil {
+		return nil, wrapDuplicate(err)
+	}
+	if rows, err := updated.RowsAffected(); err != nil {
+		return nil, fmt.Errorf("check URL mapping update: %w", err)
+	} else if rows != 1 {
+		return nil, ErrNotFound
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, wrapDuplicate(err)
+	}
+	return entity, nil
 }
 
-func (p *urlMapDataPublic) GetByOriginal(url string) (*UrlMapEntity, error) {
-	if url == "" {
+func wrapDuplicate(err error) error {
+	var mysqlErr *mysqldriver.MySQLError
+	if errors.As(err, &mysqlErr) && mysqlErr.Number == 1062 {
+		return fmt.Errorf("%w: %v", ErrDuplicateMapping, err)
+	}
+	return fmt.Errorf("persist URL mapping: %w", err)
+}
+
+func (d *urlMapData) GetByID(ctx context.Context, id int64) (*UrlMapEntity, error) {
+	query := fmt.Sprintf("SELECT id, user_id, short_key, original_url, times, create_at, update_at FROM %s WHERE id = ?", d.table)
+	args := []any{id}
+	if d.isPublic {
+		query = fmt.Sprintf("SELECT id, 0, short_key, original_url, times, create_at, update_at FROM %s WHERE id = ?", d.table)
+	} else {
+		query += " AND user_id = ?"
+		args = append(args, d.userID)
+	}
+	entity := new(UrlMapEntity)
+	err := d.db.QueryRowContext(ctx, query, args...).Scan(
+		&entity.ID, &entity.UserID, &entity.ShortKey, &entity.OriginalUrl,
+		&entity.Times, &entity.CreateAt, &entity.UpdateAt,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
-	row := p.db.QueryRow("select id, short_key from url_map where original_url = ?", url)
-	var e UrlMapEntity
-	if err := row.Scan(&e.ID, &e.ShortKey); err != nil {
-		return nil, err
-	}
-	return &e, nil
-}
-func (p *urlMapDataPublic) GenerateID(int64, int64) (int64, error)   { return 0, nil }
-func (p *urlMapDataPublic) Update(entity UrlMapEntity) error         { return nil }
-func (p *urlMapDataPublic) IncrementTimes(int64, int64, int64) error { return nil }
-
-func (p *urlMapDataPublic) GetByID(id int64) (*UrlMapEntity, error) {
-	row := p.db.QueryRow("select original_url from url_map where id = ?", id)
-	return scanQriginalUrl(row)
-}
-
-// private
-type urlMapDataPrivate struct {
-	db *sql.DB
-}
-
-func (p *urlMapDataPrivate) GenerateID(userID, now int64) (int64, error) {
-	res, err := p.db.Exec(
-		"insert into url_map_user (user_id,create_at,update_at)values(?,?,?)",
-		userID, now, now,
-	)
 	if err != nil {
-		return 0, err
+		return nil, fmt.Errorf("get URL mapping: %w", err)
 	}
-	return res.LastInsertId()
+	return entity, nil
 }
 
-func (p *urlMapDataPrivate) Update(e UrlMapEntity) error {
-	_, err := p.db.Exec(
-		"update url_map_user set short_key=?,original_url=?,update_at=? where id = ?",
-		e.ShortKey, e.OriginalUrl, e.UpdateAt, e.ID,
-	)
-	return err
-}
-
-func (p *urlMapDataPrivate) IncrementTimes(id int64, delta int64, now int64) error {
-	_, err := p.db.Exec(
-		"update url_map_user set times = times + ?,update_at = ? where id = ?",
-		delta, now, id,
-	)
-	return err
-}
-func (p *urlMapDataPrivate) GetByOriginal(url string) (*UrlMapEntity, error) { return nil, nil }
-
-func (p *urlMapDataPrivate) GetByID(id int64) (*UrlMapEntity, error) {
-	row := p.db.QueryRow("select original_url from url_map_user where id = ?", id)
-	return scanQriginalUrl(row)
+func (d *urlMapData) IncrementTimes(ctx context.Context, id, delta, now int64) error {
+	query := fmt.Sprintf("UPDATE %s SET times = times + ?, update_at = ? WHERE id = ?", d.table)
+	args := []any{delta, now, id}
+	if !d.isPublic {
+		query += " AND user_id = ?"
+		args = append(args, d.userID)
+	}
+	result, err := d.db.ExecContext(ctx, query, args...)
+	if err != nil {
+		return fmt.Errorf("increment URL visits: %w", err)
+	}
+	if rows, err := result.RowsAffected(); err != nil {
+		return fmt.Errorf("check visit counter update: %w", err)
+	} else if rows == 0 {
+		return ErrNotFound
+	}
+	return nil
 }

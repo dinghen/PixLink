@@ -1,18 +1,27 @@
 package router
 
 import (
+	"context"
+	"errors"
 	"net/http"
 
 	"github.com/dinghen/PixLink/controller"
 	"github.com/dinghen/PixLink/middleware"
-	"github.com/dinghen/PixLink/pkg/config"
-	"github.com/dinghen/PixLink/pkg/storage/cos"
-	"github.com/dinghen/PixLink/services/shorturl"
+	"github.com/dinghen/PixLink/pkg/storage"
 	"github.com/gin-gonic/gin"
 )
 
 func Setup(r *gin.Engine) {
-	r.Use(middleware.Cors(), middleware.Auth())
+	SetupWithDependencies(r, func(c *gin.Context) { c.Next() }, nil, func(context.Context, string, int64, bool) (string, error) {
+		return "", errors.New("short-url client is not configured")
+	})
+}
+
+func SetupWithDependencies(r *gin.Engine, auth gin.HandlerFunc, storageFactory storage.StorageFactory, shorten controller.ShortenFunc) {
+	if auth == nil {
+		auth = func(c *gin.Context) { c.Next() }
+	}
+	r.Use(middleware.Cors(), auth)
 	apiGroup := r.Group("api")
 
 	v1Group := apiGroup.Group("v1")
@@ -20,15 +29,8 @@ func Setup(r *gin.Engine) {
 
 	initHomeRouter(v1Group)
 
-	cfg := config.GetConfig()
 	initUploadRouter(v1Group,
-		controller.NewUploadHandler(
-			cos.NewCosStorageFactory(
-				cfg.Cos.BucketUrl,
-				cfg.Cos.SecretId,
-				cfg.Cos.SecretKey,
-				cfg.Cos.CDNDomain),
-			shorturl.Shorten),
+		controller.NewUploadHandler(storageFactory, shorten),
 	)
 
 	r.GET("/", func(c *gin.Context) { http.ServeFile(c.Writer, c.Request, "www/index.html") })

@@ -2,7 +2,12 @@ package utils
 
 import "strings"
 
-const base62Chars = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+import (
+	"fmt"
+	"math"
+)
+
+const base62Chars = "9fgpqWXYZAab234cdQRSTe015hiGHIJKjk678stuvNOPUVrwxylmnozFLMBCDE"
 
 // ToBase62 把十进制 ID 编码成 Base62 短链
 func ToBase62(id int64) string {
@@ -27,4 +32,26 @@ func ToBase10(str string) int64 {
 		res = res*62 + int64(val)                // Horner：先乘再加
 	}
 	return res
+}
+
+// ParseBase62 decodes a short key and rejects invalid or overflowing input.
+func ParseBase62(key string) (int64, error) {
+	if key == "" {
+		return 0, fmt.Errorf("short key is empty")
+	}
+	var value int64
+	for _, char := range key {
+		digit := strings.IndexRune(base62Chars, char)
+		if digit < 0 {
+			return 0, fmt.Errorf("invalid short key character %q", char)
+		}
+		if value > (math.MaxInt64-int64(digit))/62 {
+			return 0, fmt.Errorf("short key overflows int64")
+		}
+		value = value*62 + int64(digit)
+	}
+	if value == 0 {
+		return 0, fmt.Errorf("short key decodes to zero")
+	}
+	return value, nil
 }

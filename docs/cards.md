@@ -13,7 +13,8 @@
 - **07 · gRPC**  [R1](#r1) [R2](#r2) [R3](#r3) [R4](#r4) [R5](#r5) [R6](#r6)
 - **08 · 浏览器**  [F1](#f1) [F2](#f2) [F3](#f3)
 - **09 · 数据库辅助包**  [D1](#d1) [D2](#d2) [D3](#d3)
-- **10 · 部署与复盘**  [P1](#p1) [P2](#p2) [P3](#p3)
+- **10 · 短链服务端**  [S1](#s1) [S2](#s2) [S3](#s3) [S4](#s4) [S5](#s5) [S6](#s6) [S7](#s7) [S8](#s8)
+- **11 · 部署与复盘**  [P1](#p1) [P2](#p2) [P3](#p3)
 - **条件扩展**  [X1](#x1)
 
 <a id="g0"></a>
@@ -220,10 +221,10 @@
 
 </details>
 
-<details><summary>猜完再看 · 测试原文第 9-14,16-20 行与本次动作</summary>
+<details><summary>猜完再看 · 测试原文第 9-14,16-20,29-43 行与本次动作</summary>
 
-- **读行**　9-14,16-20
-- **定位**　12/10,13
+- **读行**　9-14,16-20,29-43
+- **定位**　29/36,37,39,40,42,43
 - **读法**　9 行直接取启动用构造器。循环先请求 /health，空引擎无法给出空 200。
 - **起手**　沿 main 找到传给监听函数的对象，只确认它来自哪次构造。
 - **止步**　构造测试不监听端口。另用实际启动探活核对 main。
@@ -1256,10 +1257,10 @@
 
 </details>
 
-<details><summary>猜完再看 · 测试原文第 35,40-43,45-50 行与本次动作</summary>
+<details><summary>猜完再看 · 测试原文第 35,40-53 行与本次动作</summary>
 
-- **读行**　35,40-43,45-50
-- **定位**　49/43,50
+- **读行**　35,40-53
+- **定位**　49/43,44,50,51,52
 - **读法**　43 行预检是 204、0 次。50 行同时查状态和计数，因此能看出是否错误触发了身份校验。
 - **起手**　在 Setup 标出两个中间件注册顺序，先走一遍预检。
 - **止步**　不需在每个业务函数重复鉴权。
@@ -1398,10 +1399,10 @@
 
 </details>
 
-<details><summary>猜完再看 · 测试原文第 23,29,35,40-42,64-65 行与本次动作</summary>
+<details><summary>猜完再看 · 测试原文第 23,29,35,40-42,64-67 行与本次动作</summary>
 
-- **读行**　23,29,35,40-42,64-65
-- **定位**　64/65
+- **读行**　23,29,35,40-42,64-67
+- **定位**　64/65,66
 - **读法**　29 行证明本机收到过 PUT。65 行要求 403 分支回 500 和 {}，短链为 0。
 - **起手**　分别圈出 puts 和 calls 的增量位置，只比成功和拒绝两组。
 - **止步**　拒绝分支只要求发生过 PUT，不能推断严格只尝试一次。
@@ -1726,9 +1727,9 @@
 
 </details>
 
-<details><summary>猜完再看 · 测试原文第 93-95,99-100,105,118-122,126 行与本次动作</summary>
+<details><summary>猜完再看 · 测试原文第 93-95,99-100,105,118-124 行与本次动作</summary>
 
-- **读行**　93-95,99-100,105,118-122,126
+- **读行**　93-95,99-100,105,118-124
 - **定位**　121/99,100,105,118
 - **读法**　99 行测试自己建引擎，挂的是临时根路径。真实路由是否拿到非空依赖，需要另验。
 - **起手**　从 cmd 沿 Setup 追到上传构造，先核对传入的存储和短链对象。
@@ -1901,8 +1902,8 @@
 
 09 · 数据库辅助包 · 20 分钟 · AI 验收
 
-- **场景**　数据库辅助包可以先准备一个池，启动不一定马上需要数据库。
-- **链路**　虚构 DSN 和上限 → InitMysql → GetDB → Stats
+- **场景**　服务启动时创建 MySQL 句柄，调用方负责确认连通性和关闭句柄。
+- **链路**　配置 DSN 和上限 → mysql.Open → PingContext → Stats 与 Close
 - **先猜**　设置最大连接数 7，启动后没发过查询，已经打开 7 条连接了吗？
 
 <details><summary>卡住时看一条提示</summary>
@@ -1911,23 +1912,22 @@
 
 </details>
 
-<details><summary>猜完再看 · 测试原文第 18-22,26-27 行与本次动作</summary>
+<details><summary>猜完再看 · 测试原文第 9-25 行与本次动作</summary>
 
-- **读行**　18-22,26-27
-- **定位**　20/26
-- **读法**　26 行同时要求上限为 7、当前打开数为 0。
+- **读行**　9-25
+- **定位**　11/16,24
+- **读法**　24 行同时要求上限为 7、当前打开数为 0。
 - **起手**　只核对构造参数与 Stats 的对应关系，不给上传增加查询。
 - **止步**　此处没有验证能登录真实数据库。
 
-- **第一步**　只对照连接参数和 Stats。原应用未接入 DB，不在上传里加查询。
+- **第一步**　只对照连接参数和 Stats。服务启动时显式 Ping，退出时关闭句柄。
 - **速查**　database/sql 的 Open 可延迟建连。DB 自带连接池。PingContext 才能主动检查连通性，测试不需要真实数据库。
-- **验收**　空 DSN 触发 panic。虚构 DSN 设置最大连接数 7，实际打开连接数 0。
+- **验收**　空 DSN 返回错误。虚构 DSN 设置最大连接数 7，实际打开连接数 0。测试结束由调用方关闭句柄。
 - **判断**　对象初始化成功证明了什么？
-- **依据**　`mediahub/pkg/db/mysql/mysql.go:12-28`
-- **依赖**　按需由学习者在模块根执行 `go get github.com/go-sql-driver/mysql@v1.8.1`，已满足时跳过，检查依赖差异。
+- **依据**　`mediahub/pkg/db/mysql/mysql.go:13-30`
 - **检查**　`python study.py D1 --check` · [测试](../testdata/acceptance/pkg/db/mysql/D1_test.go)
 - **Git 范围**　`pkg/db/mysql go.mod go.sum` · 示例 `pkg/db/mysql/mysql.go`
-- **提交建议**　`feat(mysql): 核对连接池初始化参数`
+- **提交建议**　`feat(mysql): 明确句柄生命周期`
 - **下一卡**　[D2](#d2)
 
 </details>
@@ -1945,108 +1945,452 @@
 
 <a id="d2"></a>
 
-## D2 Redis 两层池
+## D2 Redis 单客户端与进程生命周期
 
 09 · 数据库辅助包 · 25 分钟 · AI 验收
 
-- **场景**　应用从外层池取得 Redis 客户端，每个客户端内部又会管理连接。
-- **链路**　外层 Get → 客户端健康检查或替换 → 调用方
-- **先猜**　先关闭模拟端口，Get 仍返回非空客户端，能说 Redis 恢复了吗？
+- **场景**　go-redis Client 自己管理连接。应用进程共享一个 client，独立测试可自行创建并关闭 client。
+- **链路**　配置 → NewClient → Ping → 调用方 Close
+- **先猜**　NewClient 返回的两个 client 是同一个连接池吗？
 
 <details><summary>卡住时看一条提示</summary>
 
-- **提示**　分清创建客户端对象和向服务端请求成功。
+- **提示**　client 对象和连接可用性是两件事。
 
 </details>
 
-<details><summary>猜完再看 · 测试原文第 18-23,27-32 行与本次动作</summary>
+<details><summary>猜完再看 · 测试原文第 12-39 行与本次动作</summary>
 
-- **读行**　18-23,27-32
-- **定位**　27/28,32
-- **读法**　21 行关闭监听器。测试只要求替代对象存在且地址正确，没有证明后续命令成功。
-- **起手**　只跟一次 Ping 失败后对象去了哪，再看新对象是否复检。
-- **止步**　不连接真实 Redis。成功借还另需隔离服务。
+- **读行**　12-39
+- **定位**　12/20,21,26,35,38
+- **读法**　测试为每次运行创建独立 miniredis，再从配置建 client。Ping 验证服务可达，defer 关闭 client。
+- **起手**　先沿 `NewClient` 看配置如何变成 client，再区分构造成功和 Ping 成功。
+- **止步**　测试只检查构造与连接，不接触共享进程级状态。
 
-- **第一步**　实现外层 sync.Pool 的创建与借还，区分 go-redis Client 自带的连接池。
-- **速查**　Client 自带连接池。Ping(ctx).Err() 检查当前连接。外层 Get 更换后的客户端没有第二次 Ping，Put 失败会丢弃。
-- **验收**　初始化前无池。失败后有替代客户端且目标仍是临时端口。成功分支需隔离 Redis 实例另验。
-- **判断**　为什么有 client 仍可能无法服务？
-- **依据**　`mediahub/pkg/db/redis/redis.go:22-57`
-- **依赖**　按需由学习者在模块根执行 `go get github.com/redis/go-redis/v9@v9.7.0`，已满足时跳过，检查依赖差异。
+- **第一步**　实现 `NewClient(*config.Config)`，由每个服务入口持有返回的 client，并在退出时关闭。
+- **速查**　go-redis Client 内含连接池。先用默认参数，只有负载数据支持时再调池大小。`Ping(ctx).Err()` 检查一次连接，不是构造器的副作用。
+- **验收**　独立 client 使用测试地址并成功 Ping。调用方关闭 client，短链 cache 只持有命令接口。
+- **判断**　为什么两个服务入口各自管理 client 能让资源归属更清楚？
+- **依据**　`mediahub/pkg/db/redis/redis.go`
+- **依赖**　`github.com/redis/go-redis/v9` 与 `github.com/alicebob/miniredis/v2`。验收只连接本地内存 Redis。
 - **检查**　`python study.py D2 --check` · [测试](../testdata/acceptance/pkg/db/redis/D2_test.go)
 - **Git 范围**　`pkg/db/redis go.mod go.sum` · 示例 `pkg/db/redis/redis.go`
-- **提交建议**　`feat(redis): 核对客户端借还`
+- **提交建议**　`feat(redis): 管理进程级客户端生命周期`
 - **下一卡**　[D3](#d3)
 
 </details>
 
 <details><summary>隔天换例 · 先自己答</summary>
 
-- **换例**　一个客户端指针能告诉你底层有几条连接吗？
+- **换例**　调用 `NewClient` 成功，能证明 Redis 服务端可达吗？
 
 <details><summary>对照理由</summary>
 
-- **核对**　不能。客户端自己管理连接，需要看实际池统计。
+- **核对**　不能。还要发 Ping 或其他命令观察实际连接。
 
 </details>
 </details>
 
 <a id="d3"></a>
 
-## D3 前缀和表结构
+## D3 短链表唯一约束
 
 09 · 数据库辅助包 · 20 分钟 · AI 验收
 
-- **场景**　多个参数要拼成缓存键，查询短链时可能出现同名记录。
-- **链路**　参数列表 → GetKey 拼接 → Redis 键 ｜ SQL 索引另查
-- **先猜**　传入 img 和 a_b，与依次传入 img、a、b，键一样吗？
+- **场景**　公开映射和用户映射需要各自明确去重范围。
+- **链路**　建表 DDL → 单列唯一键与用户组合唯一键 → SQL 查询契约
+- **先猜**　用户 7 和用户 8 都使用相同原始 URL，唯一约束应当覆盖哪些列？
 
 <details><summary>卡住时看一条提示</summary>
 
-- **提示**　在纸上把每个参数间的分隔符实际写出来。
+- **提示**　分别写出公开表与用户表中的唯一键列。
 
 </details>
 
-<details><summary>猜完再看 · 测试原文第 6-10 行与本次动作</summary>
+<details><summary>猜完再看 · 测试原文第 10-34 行与本次动作</summary>
 
-- **读行**　6-10
-- **定位**　6/9
-- **读法**　第 9 行比较两个调用。两次都得到 mediahub_img_a_b。
-- **起手**　写出两个最终字符串，再单独看建表定义中的索引类型。
-- **止步**　不执行建库脚本。这个测试没有验证表结构。
+- **读行**　10-34
+- **定位**　17/18,22,23,24,25,26,27,28,31,34
+- **读法**　测试读取 DDL，检查公开短码和原始 URL 唯一，用户表按 user_id 与对应值组合唯一。
+- **起手**　先把两张表的唯一键列写出来，再读创建和查询代码使用的条件。
+- **止步**　不执行建库脚本。现有数据卷需要单独迁移。
 
-- **第一步**　实现 Redis 键前缀拼接，对照两张表区分主键、普通索引和未说明的时间单位。
-- **速查**　strings.Join 不做分隔符转义。INDEX 不保证唯一。SHOW CREATE TABLE 仅在独立测试库需要。
-- **验收**　前缀 mediahub_，下划线拼接可碰撞。两表 short_key 和 original_url 均为普通索引。不要执行原建库脚本。
-- **判断**　为什么不能由表名直接推断短链算法？
-- **依据**　`sql/create_db.sql:1-31`
+- **第一步**　对照两张表的唯一约束与服务查询条件。短链 Redis 前缀归 cache adapter 管理，在 S3 验收。
+- **速查**　单列 UNIQUE 与多列 UNIQUE 约束不同。用户表按 user_id 去重。迁移前要先处理重复行。
+- **验收**　公开 short_key 和 original_url 各自唯一。用户表 user_id 与 short_key、original_url 分别组成唯一键。
+- **判断**　为什么用户表的 original_url 不应跨用户全局唯一？
+- **依据**　`sql/create_db.sql:1-29`
 - **检查**　`python study.py D3 --check` · [测试](../testdata/acceptance/pkg/db/redis/D3_test.go)
-- **Git 范围**　`pkg/db/redis sql` · 示例 `pkg/db/redis/prefix.go`
-- **提交建议**　`feat(redis): 按项目约定拼接缓存键`
+- **Git 范围**　`sql` · 示例 `sql/create_db.sql sql/migrations/001_url_map_unique_indexes.sql`
+- **提交建议**　`feat(db): 约束短链映射唯一性`
+- **下一卡**　[S1](#s1)
+
+</details>
+
+<details><summary>隔天换例 · 先自己答</summary>
+
+- **换例**　用户表只对 short_key 单列加唯一约束，能让不同用户各自拥有相同 short_key 吗？
+
+<details><summary>对照理由</summary>
+
+- **核对**　不能。单列唯一会跨用户限制。当前定义使用 user_id 与 short_key 的组合唯一。
+
+</details>
+</details>
+
+<a id="s1"></a>
+
+## S1 Base62 与 URL 输入
+
+10 · 短链服务端 · 25 分钟 · AI 验收
+
+- **场景**　gRPC 请求带来原始 URL，服务需验证它并把数据库 ID 编成短 key。
+- **链路**　URL → IsUrl → ID → Base62 key
+- **先猜**　Base62 字符全在字母表里，能说明值不会溢出吗？
+
+<details><summary>卡住时看一条提示</summary>
+
+- **提示**　手算 61、62、3844，再看 int64 的最大正数。
+
+</details>
+
+<details><summary>猜完再看 · 测试原文第 6-14,20-27 行与本次动作</summary>
+
+- **读行**　6-14,20-27
+- **定位**　8/12,20,25
+- **读法**　第 12 行检查往返值，第 20 行带 query 的 URL 是已观察到的项目行为。
+- **起手**　在 MediaHub 的 `pkg/utils` 补短链转换函数和 URL 判定，再运行 S1。
+- **止步**　非法 Base62 字符的处理和溢出修复属于另一个契约变更。
+
+- **第一步**　复刻字符表和转换，再对照 `IsUrl` 正则的边界。
+- **速查**　余数索引每次取一位。`strings.IndexRune` 对未知字符会给 -1，当前转换不会显式拒绝。
+- **验收**　S1 的往返与 URL 矩阵通过。将已观测缺陷留在复刻结果里单独说明。
+- **判断**　非法字符映射为 -1 后，后续累积会怎样变化？
+- **依据**　`mediahub_src/shorturl/shorturl/pkg/utils/base62.go:5-22`、`utils.go:5-9`
+- **检查**　`python study.py S1 --check` · [测试](../testdata/acceptance/pkg/utils/S1_test.go)
+- **Git 范围**　`pkg/utils` · 示例 `pkg/utils/shorturl.go`
+- **提交建议**　`feat(shorturl): 复刻短码与 URL 校验`
+- **下一卡**　[S2](#s2)
+
+</details>
+
+<details><summary>隔天换例 · 先自己答</summary>
+
+- **换例**　把 62 转成短码后再解码，应该回到几？
+- **核对**　62。当前字符表中 62 编为两位 `f9`。
+
+</details>
+
+<a id="s2"></a>
+
+## S2 SQL 存储接口
+
+10 · 短链服务端 · 35 分钟 · AI 验收
+
+- **场景**　短链用两张表隔离公开与用户记录，服务层通过一个接口读写映射。
+- **链路**　公开标记 → 表选择 → 查重/插入/更新/查询/计数
+- **先猜**　`sqlmock` 期望查 `url_map`，实现却查 `url_map_user`，会被发现吗？
+
+<details><summary>卡住时看一条提示</summary>
+
+- **提示**　对照 SQL 字符串、参数和返回行，三者都要匹配。
+
+</details>
+
+<details><summary>猜完再看 · 测试原文第 20-50 行与本次动作</summary>
+
+- **读行**　20-34,37-50
+- **定位**　20/23,28,37,44,50
+- **读法**　公开查询预期 `url_map`，用户生成 ID 预期 `url_map_user`。期望全部执行后再验证未消费项。
+- **起手**　实现 entity、接口、factory，再逐条让 SQL 期望匹配。
+- **止步**　唯一约束与事务冲突恢复属于当前实现。这里只验证 SQL 和参数，不启动真实 MySQL。
+
+- **第一步**　只在 `services/shorturl/server/data` 做参数化 SQL。表名由固定常量选择。
+- **速查**　`sqlmock` 不连接真实 MySQL。找不到记录返回 nil entity，创建时用事务写入 ID、短码与原始 URL。
+- **验收**　查询、两表选择、事务创建、更新和计数 SQL 均符合 S2。调用所有 mock expectation。
+- **判断**　为什么 URL 用占位符，而表名只能由固定常量选？
+- **依据**　`mediahub_src/shorturl/shorturl/shorturl-server/data/url_map.go:19-108`、`url_map_factory.go:8-34`
+- **检查**　`python study.py S2 --check` · [测试](../testdata/acceptance/services/shorturl/server/data/S2_test.go)
+- **Git 范围**　`services/shorturl/server/data` · 示例 `services/shorturl/server/data/url_map.go services/shorturl/server/data/url_map_factory.go`
+- **提交建议**　`feat(shorturl): 复刻映射 SQL 适配器`
+- **下一卡**　[S3](#s3)
+
+</details>
+
+<details><summary>隔天换例 · 先自己答</summary>
+
+- **换例**　查询没有记录后返回 nil entity，调用方怎样决定插入映射？
+- **核对**　调用方检查 entity 是否为 nil，再进入事务创建路径。
+
+</details>
+
+<a id="s3"></a>
+
+## S3 Redis 注入、key 前缀与 TTL
+
+10 · 短链服务端 · 25 分钟 · AI 验收
+
+- **场景**　短链服务和 MediaHub 共用 Redis 基础设施，但各自 key 空间不同。
+- **链路**　业务 key → ShortURLCache 前缀 → go-redis Cmdable → Redis
+- **先猜**　ShortURLCache 加 `shorturl_` 前缀，调用方也传 `shorturl_f`，最后 key 会是什么？
+
+<details><summary>卡住时看一条提示</summary>
+
+- **提示**　决定 prefix 由 cache 统一加，还是由业务先拼好。
+
+</details>
+
+<details><summary>猜完再看 · 测试原文第 13-53 行与本次动作</summary>
+
+- **读行**　13-39,43-53
+- **定位**　13/20,28,31,34,37,43,47,51,52
+- **读法**　cache 接收未加前缀的 `f`，Redis 里只应出现 `shorturl_f`。Get miss 返回 `redis.Nil`，真实连接故障不能伪装成 miss。
+- **起手**　每个测试单独启动 miniredis 和 `goredis.NewClient`，把 cache 注入测试对象，清理时关闭 client。
+- **止步**　不测试 Redis 进程级单例。client 的创建和关闭由服务入口负责。
+
+- **第一步**　实现持有 `goredis.Cmdable` 与 prefix 的短链 cache。`Get`、`Set` 接收 context，TTL 统一用 `time.Duration`。
+- **速查**　`redis.Nil` 仅表示 key 不存在。timeout、连接断开和服务错误都应原样返回。
+- **验收**　S3 检查 `shorturl_f`、TTL、单前缀、miss 错误类型和真实连接错误。不得存在 `shorturl_shorturl_f`。
+- **判断**　cache 已负责 prefix 时，业务层再拼 prefix 会造成什么结果？
+- **依据**　`mediahub_src/shorturl/shorturl/shorturl-server/cache/redis.go:22-57`、`mediahub_src/shorturl/shorturl/pkg/db/redis/prefix.go:5-13`
+- **检查**　`python study.py S3 --check` · [测试](../testdata/acceptance/services/shorturl/server/cache/S3_test.go)
+- **Git 范围**　`services/shorturl/server/cache` · 示例 `services/shorturl/server/cache/cache.go services/shorturl/server/cache/redis.go`
+- **提交建议**　`feat(shorturl): 接入短链 Redis 命名空间`
+- **下一卡**　[S4](#s4)
+
+</details>
+
+<details><summary>隔天换例 · 先自己答</summary>
+
+- **换例**　两个 adapter 都访问同一个 Redis 地址，能说明 key 不会碰撞吗？
+- **核对**　不能。key 字符串与 namespace 才决定是否相同。
+
+</details>
+
+<a id="s4"></a>
+
+## S4 生成公开与私有短链
+
+10 · 短链服务端 · 40 分钟 · AI 验收
+
+- **场景**　上传方给出 URL、用户 ID 和公开标记，服务返回可访问短链。
+- **链路**　GetShortUrl → 校验 → 查重/生成 ID → SQL → injected cache → domain/key
+- **先猜**　`UserID` 非零且 `IsPublic=true`，会选公开表吗？
+
+<details><summary>卡住时看一条提示</summary>
+
+- **提示**　找 `isPublic` 被再次赋值的位置。
+
+</details>
+
+<details><summary>猜完再看 · 测试原文第 59-75,81-107,111-135,138-145,149-162 行与本次动作</summary>
+
+- **读行**　59-75,81-107,111-135,138-145,149-162
+- **定位**　59/65,74,86,91,97,100,106,114,121,124,127,133,141,144,152,155,160
+- **读法**　每个子测试独立创建内存 Redis。业务层只拿到 Get/Set 接口，传 `f` 或 `user_f9`，cache 统一加 `shorturl_`。私有 URL 还把 user ID 放进路径。
+- **起手**　把最小 cache 接口直接注入 service，再补返回 domain 和 key。
+- **止步**　别把 Base62 字符表或公开权限改成自己的规则。
+
+- **第一步**　实现 `GetShortUrl`。沿着数据库事务创建路径验证短码和 URL 写入后再写 Redis。
+- **速查**　`IsPublic` 决定表和域名，非零 `UserID` 强制私有。私有业务 key 加 `user_`，短链 namespace 由 cache 单独加。
+- **验收**　复用记录不创建新映射。新记录事务创建一次。实际 Redis key 分别是 `shorturl_f` 与 `shorturl_user_f9`，TTL 为正且不超过默认值。私有 URL 包含用户 ID 和短码。缓存写失败向调用方返回错误。
+- **判断**　查重和插入分成两步，什么并发情况可能留下重复记录？
+- **依据**　`mediahub_src/shorturl/shorturl/shorturl-server/server/server.go:34-90`
+- **检查**　`python study.py S4 --check` · [测试](../testdata/acceptance/services/shorturl/server/S4_test.go)
+- **Git 范围**　`services/shorturl/server pkg/config` · 示例 `services/shorturl/server/server.go pkg/config/config.go`
+- **提交建议**　`feat(shorturl): 生成公开与私有短链`
+- **下一卡**　[S5](#s5)
+
+</details>
+
+<details><summary>隔天换例 · 先自己答</summary>
+
+- **换例**　缓存写入报错时，原方法会返回已有 domain 和 key 吗？
+- **核对**　不会。返回错误。数据库写入可能已完成，Redis 写失败不会自动回滚它。
+
+</details>
+
+<a id="s5"></a>
+
+## S5 缓存优先解析短链
+
+10 · 短链服务端 · 40 分钟 · AI 验收
+
+- **场景**　代理把短 key 交给服务，服务先查缓存，未命中再查数据库。
+- **链路**　key → Base62 ID → cache → DB miss 查询 → 回填 → 次数更新
+- **先猜**　缓存命中后仍需调用 `GetByID` 吗？
+
+<details><summary>卡住时看一条提示</summary>
+
+- **提示**　分别数 cache hit 与 miss 两条路径上的数据方法调用。
+
+</details>
+
+<details><summary>猜完再看 · 测试原文第 65-88,92-123 行与本次动作</summary>
+
+- **读行**　65-88,92-123
+- **定位**　65/70,72,74,77,78,81,84,87,92,96,99,103,106,111,114,117,120
+- **读法**　cache hit 不查数据库。miniredis miss 返回 `redis.Nil`，service 用 `errors.Is` 区分后直接查询数据库。Redis 断连错误必须直接返回。
+- **起手**　先写空 key 与非法转换分支，再接 cache hit。
+- **止步**　不使用额外 max ID 门槛缓存。短码解码后直接按 ID 查询数据库。
+
+- **第一步**　实现 `GetOriginalUrl` 和 ID filter。确认 miss 的 cache key 与公开/私有数据选择。
+- **速查**　服务更新访问次数失败会 warning 后仍返回成功。这个结果属于当前契约。
+- **验收**　缓存命中跳过数据库。`redis.Nil` 触发查库、回填和计数。连接错误不触发数据库读取。空 key 与非法短码失败。
+- **判断**　cache Set 失败时为什么连成功解析也无法返回？
+- **依据**　`services/shorturl/server/server.go:85-130`
+- **检查**　`python study.py S5 --check` · [测试](../testdata/acceptance/services/shorturl/server/S5_test.go)
+- **Git 范围**　`services/shorturl/server` · 示例 `services/shorturl/server/server.go`
+- **提交建议**　`feat(shorturl): 解析短链并回填缓存`
+- **下一卡**　[S6](#s6)
+
+</details>
+
+<details><summary>隔天换例 · 先自己答</summary>
+
+- **换例**　访问次数更新失败后，客户端能区分解析成功与计数失败吗？
+- **核对**　不能。当前实现记录 warning 并清除错误，仍返回 URL。
+
+</details>
+
+<a id="s6"></a>
+
+## S6 gRPC token 拦截器
+
+10 · 短链服务端 · 25 分钟 · AI 验收
+
+- **场景**　短链 RPC 需要验证调用 metadata，health Check 保持匿名可用。
+- **链路**　incoming metadata → authorization → token → handler 或拒绝
+- **先猜**　请求把 userID 放在 proto 字段里，没有 authorization metadata 能通过吗？
+
+<details><summary>卡住时看一条提示</summary>
+
+- **提示**　proto 字段和 gRPC metadata 是两条输入路径。
+
+</details>
+
+<details><summary>猜完再看 · 测试原文第 13-37 行与本次动作</summary>
+
+- **读行**　13-37
+- **定位**　19/20,22,25,29,30,33,34,35,36
+- **读法**　短链方法没 metadata 会在 handler 前被拒绝。health FullMethod 是显式豁免项。
+- **起手**　在临时目录写虚构 token 配置，再检查 handler 计数。
+- **止步**　stream interceptor 行为与 Unary 豁免差异单独说明，不增加 streaming 服务。
+
+- **第一步**　按 gRPC UnaryServerInterceptor 签名实现完整方法名、metadata 和 token 判断。
+- **速查**　`metadata.FromIncomingContext` 读入站 metadata。`strings.TrimPrefix` 只去掉精确的 `Bearer `。
+- **验收**　缺 metadata、错误 token 不进 handler。正确 token 和 health Check 各进入一次。
+- **判断**　把 authorization 放在请求消息里有什么接口边界问题？
+- **依据**　`mediahub_src/shorturl/shorturl/shorturl-server/interceptor/auth.go:12-43`
+- **检查**　`python study.py S6 --check` · [测试](../testdata/acceptance/services/shorturl/server/interceptor/S6_test.go)
+- **Git 范围**　`services/shorturl/server/interceptor` · 示例 `services/shorturl/server/interceptor/auth.go`
+- **提交建议**　`feat(shorturl): 校验 gRPC 调用凭据`
+- **下一卡**　[S7](#s7)
+
+</details>
+
+<details><summary>隔天换例 · 先自己答</summary>
+
+- **换例**　health Watch 走 streaming interceptor，也有 Check 的匿名豁免吗？
+- **核对**　没有。当前 streaming interceptor 对所有方法都调用 token 校验。
+
+</details>
+
+<a id="s7"></a>
+
+## S7 gRPC 服务装配与探活
+
+10 · 短链服务端 · 25 分钟 · AI 验收
+
+- **场景**　实现方法存在不代表 gRPC server 注册了短链服务和 health service。
+- **链路**　依赖 → interceptor → ShortUrl service → health service → service registry
+- **先猜**　构造一个 service 对象后，client 能自动发现它吗？
+
+<details><summary>卡住时看一条提示</summary>
+
+- **提示**　调用 `GetServiceInfo` 查看注册表。
+
+</details>
+
+<details><summary>猜完再看 · 测试原文第 12-35 行与本次动作</summary>
+
+- **读行**　13-35
+- **定位**　13/15,16,20,22,25,29,30
+- **读法**　测试用满足最小 Get/Set 接口的无操作替身，不启动监听，只读注册服务清单。
+- **起手**　在独立构造函数中注册两个 service，并给 server 添加认证拦截器。
+- **止步**　端口和进程启动留给 S8。
+
+- **第一步**　提供可测试的 gRPC server 构造入口，由 main 负责 listener 与 Serve。
+- **速查**　`grpc.NewServer` options 设置 server interceptor。proto 和 health 包分别注册 service。
+- **验收**　S7 注册 ShortUrl 与 health 两个 service。无需外部端口。
+- **判断**　为什么测试不应该只检查 `NewService` 返回非 nil？
+- **依据**　`mediahub_src/shorturl/shorturl/shorturl-server/main.go:45-57`
+- **检查**　`python study.py S7 --check` · [测试](../testdata/acceptance/services/shorturl/server/S7_test.go)
+- **Git 范围**　`services/shorturl/server` · 示例 `services/shorturl/server/grpc.go`
+- **提交建议**　`feat(shorturl): 注册 gRPC 与 health 服务`
+- **下一卡**　[S8](#s8)
+
+</details>
+
+<details><summary>隔天换例 · 先自己答</summary>
+
+- **换例**　服务注册表有 ShortUrl，能证明 token 正确时 RPC 成功吗？
+- **核对**　不能。注册不证明请求能过认证或方法返回正确结果。
+
+</details>
+
+<a id="s8"></a>
+
+## S8 本地短链 gRPC 闭环
+
+10 · 短链服务端 · 40 分钟 · AI 验收
+
+- **场景**　把短链生成、解析、认证、gRPC 线协议和 HTTP 跳转串起来。
+- **链路**　client → bufconn → GetShortUrl/GetOriginalUrl → HTTP /p 或 /u → 302
+- **先猜**　GetShortUrl 成功但 GetOriginalUrl 失败，能说往返闭环通过吗？
+
+<details><summary>卡住时看一条提示</summary>
+
+- **提示**　从两次 client RPC 的输入一路写到最后返回的 original URL。
+
+</details>
+
+<details><summary>猜完再看 · 测试原文第 46-94 行与本次动作</summary>
+
+- **读行**　46-64,76-94
+- **定位**　46/51,57,63,64,76,79,81,83,86,87,90,93
+- **读法**　请求走 bufconn。两次 RPC 都带虚构 token，最终要还原同一个 URL。
+- **起手**　先让 server 注册和 client Dial 成功，再发一次生成与一次解析。
+- **止步**　该测试用 fake store 和 miniredis。MySQL、Redis 真实部署在 P1/P2 另列。
+
+- **第一步**　把 server 构造接到入口，再用 bufconn 验证生成与解析往返。
+- **速查**　bufconn 是进程内 gRPC listener，不验证 TCP 端口、容器网络或配置挂载。
+- **验收**　带有效虚构 token 的两次 RPC 往返同一个 URL。HTTP 路由把公开和用户短链转换为对应解析请求并返回 302。
+- **判断**　这组 fake 闭环不能证明哪两类外部依赖可用？
+- **依据**　`mediahub_src/shorturl/shorturl/shorturl-server/main.go:25-57`、`server/server.go:34-145`
+- **检查**　`python study.py S8 --check` · [测试](../testdata/acceptance/services/shorturl/server/S8_test.go)
+- **Git 范围**　`cmd services/shorturl/server` · 示例 `cmd/shorturl.go services/shorturl/server/grpc.go`
+- **提交建议**　`feat(shorturl): 接通隔离 gRPC 闭环`
 - **下一卡**　[P1](#p1)
 
 </details>
 
 <details><summary>隔天换例 · 先自己答</summary>
 
-- **换例**　看到 short_key 有普通 INDEX，能推断数据库阻止重复值吗？
+- **换例**　bufconn 往返通过后，能认定 Docker health probe 可用吗？
+- **核对**　不能。Docker 探针、端口和容器运行需 P2 实测。
 
-<details><summary>对照理由</summary>
-
-- **核对**　不能。普通索引不保证唯一，还需唯一约束或其他机制。
-
-</details>
 </details>
 
 <a id="p1"></a>
 
 ## P1 构建上下文与配置
 
-10 · 部署与复盘 · 20 分钟 · AI 实测
+11 · 部署与复盘 · 20 分钟 · AI 实测
 
-- **场景**　同一套代码打进镜像后，静态文件和配置由容器内的工作目录定位。
-- **链路**　构建上下文 → COPY 产物 → WORKDIR → 运行时相对路径
-- **先猜**　产物放在 /app/www，进程却在 /srv 读取 ./www，能直接找到吗？
+- **场景**　API、短链服务和前端分别打包，Compose 接通 MySQL、Redis 与 Nginx。
+- **链路**　构建上下文 → 镜像 → 环境变量 → 健康依赖 → Web 入口
+- **先猜**　主服务和短链服务共用一个 config 文件，能避免所有配置差异吗？
 
 <details><summary>卡住时看一条提示</summary>
 
@@ -2057,17 +2401,17 @@
 <details><summary>猜完再看 · 观察方法与本次动作</summary>
 
 - **读行**　-
-- **读法**　实际会找 /srv/www。没有其他挂载或链接时无法读到 /app/www。
-- **起手**　只对齐构建根、最终工作目录和一个 index.html 的落点。
+- **读法**　相对路径从进程工作目录展开。短链服务没有 www，但仍要找到它的配置文件。
+- **起手**　分别画 API、前端和短链服务三个 build context 与最终文件布局。
 - **止步**　排除真实配置。构建成功还没有验证容器运行。
 
-- **第一步**　编写 .dockerignore 和 Dockerfile，明确构建根、Go 入口、前端产物和运行路径。
-- **速查**　COPY 的源路径相对于 build context。COPY --from 从构建阶段取产物。WORKDIR 影响运行时相对路径。只用虚构配置。
-- **验收**　Go 入口指向 ./cmd，前端 dist 对应 www，容器工作目录与配置挂载一致。任何真实开发配置都应排除。
-- **判断**　为什么换了工作目录会让根页或配置失效？
-- **依据**　`Dockerfile:1-23`
+- **第一步**　分别编写 API、短链服务和前端镜像，再用 Compose 连接 MySQL、Redis 和 Nginx。
+- **速查**　COPY 的源路径相对于 build context。COPY --from 从构建阶段取产物。WORKDIR 影响运行时相对路径。敏感值由环境变量提供。
+- **验收**　API 和短链镜像找到各自 YAML。Compose 只发布 Web 入口，数据库和 Redis 保留持久卷，服务器环境提供密钥。
+- **判断**　为什么主服务与短链服务不应把配置文件路径默认为同一份？
+- **依据**　`mediahub_src/Dockerfile:1-23`、`shorturl/shorturl/Dockerfile:1-15`
 - **AI 复核**　核对实际行为和未覆盖项，未实测的部分单列。
-- **Git 范围**　`Dockerfile .dockerignore mediahub-web/Dockerfile` · 示例 `Dockerfile .dockerignore`
+- **Git 范围**　`deploy mediahub-web/Dockerfile mediahub-web/default.conf .dockerignore` · 示例 `deploy/compose.yaml deploy/Dockerfile.api deploy/Dockerfile.shorturl`
 - **提交建议**　`build(container): 确认构建与挂载路径`
 - **下一卡**　[P2](#p2)
 
@@ -2088,11 +2432,11 @@
 
 ## P2 容器探活
 
-10 · 部署与复盘 · 25 分钟 · AI 实测
+11 · 部署与复盘 · 25 分钟 · AI 实测
 
-- **场景**　镜像构建完成后要确认从宿主机真的能访问容器。
-- **链路**　宿主机端口 → 映射 → 容器监听 → GET /health
-- **先猜**　能在容器列表看到进程，宿主机探活就一定能成功吗？
+- **场景**　镜像构建完成后要确认主 HTTP 服务和短链 gRPC 服务都能从隔离环境探活。
+- **链路**　宿主机端口 → 映射 → HTTP /health 或 gRPC health → 响应
+- **先猜**　主服务 HTTP 探活成功，能证明短链 gRPC health 也成功吗？
 
 <details><summary>卡住时看一条提示</summary>
 
@@ -2103,17 +2447,17 @@
 <details><summary>猜完再看 · 观察方法与本次动作</summary>
 
 - **读行**　-
-- **读法**　仍可能端口映射错误、监听地址不对或路由不匹配。要看到实际空 200。
-- **起手**　让 AI 核对隔离容器的映射并实际请求一次，只记状态与正文长度。
+- **读法**　仍可能端口映射错误、监听地址不对或协议不匹配。HTTP 记录状态和正文长度，gRPC 记录 health probe 结果。
+- **起手**　分别启动主服务和短链服务，各请求一次健康接口。
 - **止步**　没有启动条件就记未实测。不推送镜像。
 
-- **第一步**　随 P1 交给 AI 做隔离构建和本机探活，确认实际运行路径与预期相符。
+- **第一步**　随 P1 交给 AI 做隔离构建和本机探活，确认两种入口的运行路径与预期相符。
 - **速查**　docker build -t pixlink:study . 使用当前目录。docker ps 观察容器。docker logs 检查启动，配置只读挂载。不要用原仓库镜像中的开发配置。
-- **验收**　记录镜像标识、端口映射、状态与空体。前端独立镜像另查 /api 代理。未启动不得记通过。
-- **判断**　探活成功能否证明对象存储和短链都可用？
-- **依据**　`Dockerfile:14-23`
+- **验收**　记录主镜像 HTTP 状态与空体、短链镜像 gRPC health 结果和端口映射。前端独立镜像另查 /api 代理。未启动不得记通过。
+- **判断**　两个 health probe 都通过，能证明 MySQL、Redis 和 COS 都可用吗？
+- **依据**　`mediahub_src/Dockerfile:14-23`、`shorturl/shorturl/Dockerfile:7-15`
 - **AI 复核**　核对实际行为和未覆盖项，未实测的部分单列。
-- **Git 范围**　`Dockerfile mediahub-web/Dockerfile`
+- **Git 范围**　`Dockerfile mediahub-web/Dockerfile cmd/shorturl-server`
 - **提交建议**　`build(container): 对齐容器入口和静态目录`
 - **下一卡**　[P3](#p3)
 
@@ -2134,11 +2478,11 @@
 
 ## P3 收尾与证据清单
 
-10 · 部署与复盘 · 20 分钟 · AI 实测
+11 · 部署与复盘 · 20 分钟 · AI 实测
 
-- **场景**　准备结束复刻，选一个最值得自己独立修复的真实缺口。
-- **链路**　历史验收记录 → 已验证路径与空白 → 一项二开及其反例
-- **先猜**　只有控制器测试绿，实际上传入口没有运行记录，可以把端到端上传写成完成吗？
+- **场景**　准备结束复刻，选一个最值得自己独立修复的真实缺口，并区分主服务和短链证据。
+- **链路**　历史验收记录 → HTTP/gRPC 实测 → 已验证路径与空白 → 一项二开及其反例
+- **先猜**　短链 bufconn 测试绿但容器 health 未运行，可以把短链部署写成完成吗？
 
 <details><summary>卡住时看一条提示</summary>
 
@@ -2149,13 +2493,13 @@
 <details><summary>猜完再看 · 观察方法与本次动作</summary>
 
 - **读行**　-
-- **读法**　只能确认控制器覆盖的分支，启动入口仍待验证。给它一个可复现的输入。
+- **读法**　只能确认进程内调用覆盖的分支，容器入口仍待验证。给它一个可复现的输入。
 - **起手**　只选一条用户会遇到的失败，写下下一次如何复现与判定修复。
 - **止步**　到此结束主线。不要为了填满路线启动扩展。
 
-- **第一步**　根据 AI 汇总的实测结果和未覆盖项，选出最值得二开的一项并说明原因。
+- **第一步**　根据 AI 汇总的数据库、短链、HTTP、gRPC 和容器实测结果，选出最值得二开的一项并说明原因。
 - **速查**　git log --oneline 查看实际提交。git diff --cached --stat 核对将提交的范围。回看早期任务证据，不用重看整套课程。
-- **验收**　汇总测试、构建、容器和人工记录。列出最想改进的一项及回归依据。到此结束仓内路线。
+- **验收**　汇总测试、构建、容器、HTTP health、gRPC health 和人工记录。列出最想改进的一项及回归依据。到此结束仓内路线。
 - **判断**　哪项风险最值得做第一次独立二开？
 - **依据**　`README.md:1-27`
 - **AI 复核**　核对实际行为和未覆盖项，未实测的部分单列。

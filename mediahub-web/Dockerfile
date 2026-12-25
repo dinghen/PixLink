@@ -1,8 +1,11 @@
-FROM node:18.16.0 as stage0
-COPY . /app
+FROM node:22-alpine AS build
 WORKDIR /app
-RUN npm install
-RUN npm run build
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY . .
+ARG VITE_API_BASE_URL=/api
+RUN VITE_API_BASE_URL="$VITE_API_BASE_URL" npm run build
 
-FROM nginx:1.25.2 as statge1
-COPY --from=stage0 /app/dist/ /usr/share/nginx/html/
+FROM nginx:1.27-alpine
+COPY default.conf /etc/nginx/conf.d/default.conf
+COPY --from=build /app/dist/ /usr/share/nginx/html/
