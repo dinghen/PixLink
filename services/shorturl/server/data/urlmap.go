@@ -20,19 +20,24 @@ type UrlMapData interface {
 	Update(entity UrlMapEntity) error
 	IncrementTimes(int64, int64, int64) error
 }
-type UrlMapDataFactory struct {
+
+type UrlMapDataFactory interface {
+	NewUrlMapData(isPublic bool) UrlMapData
+}
+
+type UrlMapDataFactoryIml struct {
 	log log.ILogger
 	db  *sql.DB
 }
 
-func NewUrlMapDataFactory(logger log.ILogger, db *sql.DB) *UrlMapDataFactory {
-	return &UrlMapDataFactory{
+func NewUrlMapDataFactory(logger log.ILogger, db *sql.DB) *UrlMapDataFactoryIml {
+	return &UrlMapDataFactoryIml{
 		log: logger,
 		db:  db,
 	}
 }
 
-func (f *UrlMapDataFactory) NewUrlMapData(isPublic bool) UrlMapData {
+func (f *UrlMapDataFactoryIml) NewUrlMapData(isPublic bool) UrlMapData {
 	if isPublic {
 		return &urlMapDataPublic{db: f.db}
 	}

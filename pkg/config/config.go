@@ -15,6 +15,7 @@ type Config struct {
 	Log      LogConfig      `mapstructure:"log"`
 	Cos      CosConfig      `mapstructure:"cos"`
 	DependOn DependOnConfig `mapstructure:"dependOn"`
+	ShortURL ShortURLConfig `mapstructure:"shortUrl"`
 }
 
 // HttpConfig HTTP 服务配置
@@ -68,6 +69,12 @@ type ShortUrlConfig struct {
 // UserConfig 用户服务依赖
 type UserConfig struct {
 	Address string `mapstructure:"address"`
+}
+
+type ShortURLConfig struct {
+	AccessToken     string `mapstructure:"accessToken"`
+	ShortDomain     string `mapstructure:"shortDomain"`
+	UserShortDomain string `mapstructure:"userShortDomain"`
 }
 
 var currentCfg atomic.Pointer[Config]
