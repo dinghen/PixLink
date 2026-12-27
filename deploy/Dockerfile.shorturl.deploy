@@ -1,0 +1,16 @@
+# 运行时镜像：复用 GitHub Actions 已构建好的二进制，避免在小水管上重复编译。
+# 构建上下文 = 仓库根目录（deploy/compose.release.yaml 指定）。
+FROM alpine:3.22
+
+RUN apk add --no-cache ca-certificates tzdata
+
+WORKDIR /app
+
+COPY .release/shorturl-server /app/shorturl-server
+COPY deploy/config/shorturl.yaml /app/config/shorturl.yaml
+
+USER 10001:10001
+EXPOSE 50052 8081
+
+ENTRYPOINT ["/app/shorturl-server"]
+CMD ["-config", "/app/config/shorturl.yaml"]

@@ -1,0 +1,173 @@
+name: Deploy
+
+# push 到 main：verify -> build（GitHub 云端编译）-> 部署到腾讯云服务器。
+# 服务器（2C2G）只做运行时镜像组装 + compose up，不执行 Go 编译 / npm 构建。
+#
+# 所需 Repository secrets：
+#   SSH_HOST         服务器公网 IP（<server-ip>）
+#   SSH_USER         部署用户（ubuntu，需对该目录有写权限且 sudo 免密）
+#   SSH_PRIVATE_KEY  部署专用 ed25519 私钥（对应公钥已加入服务器 ~/.ssh/authorized_keys）
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production
+  cancel-in-progress: false
+
+env:
+  REMOTE_APP_DIR: /home/ubuntu/Pixhub
+  SSH_PORT: "22"
+  PUBLIC_URL: https://short.1346269.xyz
+
+jobs:
+  verify:
+    name: Verify (go vet/test + web build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: go test
+        run: go test ./...
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: mediahub-web/package-lock.json
+
+      - name: Web build check
+        working-directory: mediahub-web
+        run: |
+          npm ci
+          npm run build
+
+  build:
+    name: Build release artifacts
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Build Go binaries (linux/amd64)
+        run: |
+          set -euo pipefail
+          mkdir -p .release
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o .release/mediahub ./cmd
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o .release/shorturl-server ./cmd/shorturl-server
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: mediahub-web/package-lock.json
+
+      - name: Build web bundle
+        working-directory: mediahub-web
+        run: |
+          npm ci
+          npm run build
+          rm -rf ../.release/web-dist
+          cp -r dist ../.release/web-dist
+
+      - name: Upload release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ github.sha }}
+          path: .release
+          retention-days: 14
+
+  deploy:
+    name: Deploy to Tencent Cloud
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: https://short.1346269.xyz
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download release artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: release-${{ github.sha }}
+          path: .release
+
+      - name: Configure SSH
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+        run: |
+          set -euo pipefail
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -p "$SSH_PORT" -H "$SSH_HOST" >> ~/.ssh/known_hosts
+
+      - name: Sync release to server
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+        run: |
+          set -euo pipefail
+          command -v rsync >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq rsync; }
+          rsync -az --delete \
+            --exclude '.git' \
+            --exclude 'deploy/.env' \
+            --exclude 'node_modules' \
+            --exclude 'mediahub-web/node_modules' \
+            --exclude 'mediahub-web/dist' \
+            -e "ssh -i ~/.ssh/deploy_key -p $SSH_PORT -o StrictHostKeyChecking=yes" \
+            ./ "$SSH_USER@$SSH_HOST:$REMOTE_APP_DIR/"
+
+      - name: Rebuild images and restart stack
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+        run: |
+          set -euo pipefail
+          ssh -i ~/.ssh/deploy_key -p "$SSH_PORT" -o StrictHostKeyChecking=yes "$SSH_USER@$SSH_HOST" \
+            "cd $REMOTE_APP_DIR && \
+             sudo docker compose -f deploy/compose.yaml -f deploy/compose.release.yaml --env-file deploy/.env \
+               up -d --build --remove-orphans && \
+             sudo docker compose -f deploy/compose.yaml -f deploy/compose.release.yaml --env-file deploy/.env ps"
+
+      - name: Smoke test
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 24); do
+            if curl -fsS -m 5 "$PUBLIC_URL/health" >/dev/null; then
+              echo "health check passed on attempt $i"
+              {
+                echo "### Deploy OK :white_check_mark:"
+                echo "- commit: \`${GITHUB_SHA}\`"
+                echo "- health: $PUBLIC_URL/health -> 200"
+              } >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "health check failed after 120s" >&2
+          exit 1

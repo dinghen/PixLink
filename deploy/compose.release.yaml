@@ -1,0 +1,22 @@
+# Release 覆盖文件：镜像构建产物由 GitHub Actions 生成（见 .github/workflows/deploy.yml），
+# 服务器仅组装运行时镜像，不再执行 Go 编译和 npm 构建（释放 2C2G 小水管的 CPU/内存）。
+#
+# 用法（CI 与手工部署相同）：
+#   docker compose -f deploy/compose.yaml -f deploy/compose.release.yaml \
+#     --env-file deploy/.env up -d --build
+#
+# 前置：仓库根目录存在 .release/ 产物目录
+#   .release/mediahub          <- ./cmd 编译产物 (linux/amd64)
+#   .release/shorturl-server   <- ./cmd/shorturl-server 编译产物 (linux/amd64)
+#   .release/web-dist/         <- mediahub-web 的 vite build 输出
+services:
+  shorturl:
+    build:
+      dockerfile: deploy/Dockerfile.shorturl.deploy
+  api:
+    build:
+      dockerfile: deploy/Dockerfile.api.deploy
+  web:
+    build:
+      context: ..
+      dockerfile: mediahub-web/Dockerfile.deploy

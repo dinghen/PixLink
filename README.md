@@ -8,6 +8,8 @@
 ![MySQL](https://img.shields.io/badge/MySQL-8.4-4479A1?logo=mysql&logoColor=white)
 ![Redis](https://img.shields.io/badge/Redis-7.4-DC382D?logo=redis&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
+![CI](https://github.com/dinghen/PixLink/actions/workflows/ci.yml/badge.svg)
+![Deploy](https://github.com/dinghen/PixLink/actions/workflows/deploy.yml/badge.svg)
 
 ## 项目简介
 
@@ -241,8 +243,58 @@ docker compose --env-file deploy/.env -f deploy/compose.yaml config --quiet
 - 已验证范围：Go 包编译、离线验收测试、前端构建、Compose 配置解析、Linux amd64 交叉编译。
 - 需要在具备环境的机器上补充验证：Docker 镜像实际构建与启动、真实用户中心与 COS 凭据下的端到端上传、`go test -race`（需 CGO 工具链）。
 
+## CI/CD 与自动部署
+
+推送到 `main` 即自动部署到腾讯云服务器（2C2G 轻量应用服务器，`/home/ubuntu/Pixhub`）。构建与部署分离，服务器不承担编译：
+
+```text
+git push origin main
+   └─ GitHub Actions: Deploy
+        1. verify  —— go vet / go test / npm run build（GitHub 云端）
+        2. build   —— 交叉编译 linux/amd64 二进制 + vite dist → 上传 artifact（.release/）
+        3. deploy  —— rsync 到服务器（保护 .git / deploy/.env / node_modules）
+                       → docker compose -f deploy/compose.yaml -f deploy/compose.release.yaml up -d --build
+                       → 冒烟测试 https://short.1346269.xyz/health
+```
+
+- **CI**（`.github/workflows/ci.yml`）：PR 门禁，只验证不部署。
+- **Deploy**（`.github/workflows/deploy.yml`）：push `main` / 手动 `workflow_dispatch` 触发；同一时间只跑一个部署（`concurrency: production`）。
+- **运行时镜像**：`deploy/compose.release.yaml` 用 `deploy/Dockerfile.api.deploy`、`deploy/Dockerfile.shorturl.deploy`、`mediahub-web/Dockerfile.deploy` 直接拷入 `.release/` 产物，只拉小体积基础镜像（alpine / nginx），秒级重建。
+- **本地开发命令不受影响**：`deploy/compose.yaml` 仍可单独使用（完整多阶段构建）。
+
+### 需要在仓库配置的 Secrets
+
+| Secret | 值 | 说明 |
+| --- | --- | --- |
+| `SSH_HOST` | 服务器公网 IP | 如 `<server-ip>` |
+| `SSH_USER` | `ubuntu` | 部署用户；需 sudo 免密执行 docker compose |
+| `SSH_PRIVATE_KEY` | 部署专用 ed25519 私钥全文 | 对应公钥已追加到服务器 `~/.ssh/authorized_keys` |
+
+### 服务器目录约定
+
+- `APP_DIR=/home/ubuntu/Pixhub`，由 Actions 的 rsync 保持与仓库 `main` 一致（**不要在服务器上手工改代码**）。
+- `deploy/.env`（真实数据库密码 / COS 凭据等）只存在服务器上，不入库，rsync 显式 `--exclude` 不会被覆盖。
+- MySQL / Redis 数据卷（`mysql_data` / `redis_data`）不受部署影响；**禁止使用 `docker compose down -v`**。
+
+### 回滚
+
+```sh
+git revert <bad-commit> && git push origin main   # 或 GitHub 上 Revert 按钮，自动重新部署
+```
+
+### 手工执行等价部署
+
+```sh
+# 在仓库根目录（已具备 .release/ 产物时）
+rsync -az --delete --exclude '.git' --exclude 'deploy/.env' --exclude 'node_modules' \
+      --exclude 'mediahub-web/node_modules' --exclude 'mediahub-web/dist' \
+      ./ ubuntu@<server>:/home/ubuntu/Pixhub/
+ssh ubuntu@<server> 'cd /home/ubuntu/Pixhub && \
+  sudo docker compose -f deploy/compose.yaml -f deploy/compose.release.yaml --env-file deploy/.env up -d --build'
+```
+
 ## 已知限制与后续计划
 
 - 用户中心与 COS 属于外部依赖，仓库不包含其实现与真实凭据；本地体验上传需要先接入可用的用户中心和对象存储。
 - 当前为单进程 API + 单短链服务实例的 Compose 部署，后续可扩展为多实例、读写分离与监控告警。
-- 后续计划：补充仓库内标准单元测试与 GitHub Actions CI、增加 Prometheus 指标与链路追踪、提供本地对象存储替身以便离线端到端演示。
+- 后续计划：补充仓库内标准单元测试、增加 Prometheus 指标与链路追踪、提供本地对象存储替身以便离线端到端演示。
