@@ -48,9 +48,6 @@ func run(args []string) error {
 	if cfg.DependOn.ShortUrl.Address == "" || cfg.DependOn.ShortUrl.AccessToken == "" {
 		return fmt.Errorf("short-url address and access token are required")
 	}
-	if cfg.DependOn.User.Address == "" {
-		return fmt.Errorf("user service address is required")
-	}
 	if cfg.Cos.BucketUrl == "" || cfg.Cos.SecretId == "" || cfg.Cos.SecretKey == "" {
 		return fmt.Errorf("COS bucket URL and API credentials are required")
 	}

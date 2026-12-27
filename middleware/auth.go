@@ -1,9 +1,7 @@
 package middleware
 
 import (
-	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"net/url"
@@ -11,6 +9,7 @@ import (
 	"time"
 
 	"github.com/dinghen/PixLink/pkg/config"
+	"github.com/dinghen/PixLink/pkg/log"
 	"github.com/gin-gonic/gin"
 )
 
@@ -35,7 +34,11 @@ func AuthWithConfig(cfg *config.Config, client *http.Client) gin.HandlerFunc {
 			c.AbortWithStatus(http.StatusUnauthorized)
 			return
 		}
-		if cfg == nil || cfg.DependOn.User.Address == "" {
+		if cfg == nil || strings.TrimSpace(cfg.DependOn.User.Address) == "" {
+			if c.Request.Method == http.MethodGet || c.Request.Method == http.MethodHead {
+				c.Next()
+				return
+			}
 			c.AbortWithStatus(http.StatusServiceUnavailable)
 			return
 		}
@@ -49,11 +52,13 @@ func AuthWithConfig(cfg *config.Config, client *http.Client) gin.HandlerFunc {
 		}
 		resp, err := client.Do(req)
 		if err != nil {
-			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-				c.AbortWithStatus(http.StatusGatewayTimeout)
+			// The user center is optional identity enrichment. Reads degrade to anonymous on transport errors.
+			log.WarnF("user center unavailable: %v", err)
+			if c.Request.Method == http.MethodGet || c.Request.Method == http.MethodHead {
+				c.Next()
 				return
 			}
-			c.AbortWithStatus(http.StatusBadGateway)
+			c.AbortWithStatus(http.StatusServiceUnavailable)
 			return
 		}
 		defer resp.Body.Close()
