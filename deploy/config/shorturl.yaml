@@ -27,7 +27,7 @@ dependOn:
     address: ""
 shortUrl:
   accessToken: ""
-  shortDomain: http://localhost:8080/p
-  userShortDomain: http://localhost:8080/u
+  shortDomain: http://localhost:25800/p
+  userShortDomain: http://localhost:25800/u
   listenAddress: 0.0.0.0:50052
   httpListenAddress: 0.0.0.0:8081

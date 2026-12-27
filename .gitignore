@@ -3,6 +3,7 @@
 *.out
 /bin/
 /dist/
+.release/
 __pycache__/
 
 # 本地配置与密钥
