@@ -7,6 +7,7 @@ RUN apk add --no-cache ca-certificates tzdata
 WORKDIR /app
 
 COPY .release/shorturl-server /app/shorturl-server
+RUN chmod +x /app/shorturl-server
 COPY deploy/config/shorturl.yaml /app/config/shorturl.yaml
 
 USER 10001:10001

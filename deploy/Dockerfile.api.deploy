@@ -7,6 +7,7 @@ RUN apk add --no-cache ca-certificates tzdata
 WORKDIR /app
 
 COPY .release/mediahub /app/mediahub
+RUN chmod +x /app/mediahub
 COPY deploy/config/mediahub.yaml /app/config/mediahub.yaml
 
 USER 10001:10001
