@@ -26,12 +26,15 @@ let userInfo = ref<{name:string,avatar:string,user_id:number}>({
 
 onBeforeMount(()=> {
     let access_token = getCookie("sso_0voice_access_token")
-    console.log(access_token)
     let list = access_token?.split(".")
-    if (list) {
-        // atob base64解码
-        // btoa base64编码
-       userInfo.value = JSON.parse(atob(list[1]))
+    if (list && list.length === 3) {
+        try {
+            let payload = list[1].replace(/-/g, "+").replace(/_/g, "/")
+            while (payload.length % 4) payload += "="
+            userInfo.value = JSON.parse(atob(payload))
+        } catch {
+            userInfo.value = { name: "", user_id: 0, avatar: "" }
+        }
     }
 })
 

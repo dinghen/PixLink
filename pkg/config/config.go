@@ -19,6 +19,12 @@ type Config struct {
 	Cos      CosConfig      `mapstructure:"cos"`
 	DependOn DependOnConfig `mapstructure:"dependOn"`
 	ShortURL ShortURLConfig `mapstructure:"shortUrl"`
+	Jwt      JwtConfig      `mapstructure:"jwt"`
+}
+
+// JwtConfig signs user session tokens issued by the user center.
+type JwtConfig struct {
+	HashKey string `mapstructure:"hashKey"`
 }
 
 // HttpConfig HTTP 服务配置
@@ -146,6 +152,7 @@ func applyEnvironment(cfg *Config) error {
 	setString("PIXLINK_SHORTURL_USER_SHORT_DOMAIN", &cfg.ShortURL.UserShortDomain)
 	setString("PIXLINK_SHORTURL_LISTEN_ADDRESS", &cfg.ShortURL.ListenAddress)
 	setString("PIXLINK_SHORTURL_HTTP_LISTEN_ADDRESS", &cfg.ShortURL.HTTPListenAddress)
+	setString("PIXLINK_JWT_HASH_KEY", &cfg.Jwt.HashKey)
 	setString("PIXLINK_HTTP_IP", &cfg.Http.IP)
 
 	if value, ok := os.LookupEnv("PIXLINK_REDIS_PORT"); ok {

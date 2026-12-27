@@ -16,6 +16,9 @@ services:
   api:
     build:
       dockerfile: deploy/Dockerfile.api.deploy
+  user-center:
+    build:
+      dockerfile: deploy/Dockerfile.user-center.deploy
   web:
     build:
       context: ..

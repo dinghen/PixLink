@@ -12,3 +12,11 @@ export function home<T=any>() {
     const path = "/v1/home"
     return get<T>({url:path})
 }
+
+export function loginPassword<T=any>(params:{username:string,password:string}) {
+    const path = "/v1/login/password"
+    return post<T>({
+        url: path,
+        data: params,
+    })
+}

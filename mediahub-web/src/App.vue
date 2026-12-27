@@ -1,9 +1,13 @@
 <script setup lang="ts">
 import home from './views/home.vue'
+import login from './views/login.vue'
+
+const isLogin = window.location.pathname === '/login' || window.location.pathname === '/login/'
 </script>
 
 <template>
-  <home></home>
+  <login v-if="isLogin"></login>
+  <home v-else></home>
 </template>
 
 <style scoped>

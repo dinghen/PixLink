@@ -76,6 +76,7 @@ jobs:
           mkdir -p .release
           CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o .release/mediahub ./cmd
           CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o .release/shorturl-server ./cmd/shorturl-server
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o .release/user-center ./cmd/user-center
 
       - name: Set up Node.js
         uses: actions/setup-node@v4

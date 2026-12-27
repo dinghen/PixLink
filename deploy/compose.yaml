@@ -12,6 +12,7 @@ services:
     volumes:
       - mysql_data:/var/lib/mysql
       - ../sql/create_db.sql:/docker-entrypoint-initdb.d/001-create-db.sql:ro
+      - ../sql/user_center.sql:/docker-entrypoint-initdb.d/002-user-center.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot --silent"]
       interval: 10s
@@ -64,6 +65,30 @@ services:
       retries: 6
       start_period: 15s
 
+  user-center:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.user-center
+      args:
+        GOPROXY: "${GOPROXY:-https://goproxy.cn,direct}"
+    restart: unless-stopped
+    command: ["-config", "/app/config/mediahub.yaml"]
+    environment:
+      PIXLINK_HTTP_IP: 0.0.0.0
+      PIXLINK_HTTP_PORT: "8082"
+      PIXLINK_MYSQL_DSN: "${MYSQL_APP_USER:-mediahub}:${MYSQL_APP_PASSWORD:?set MYSQL_APP_PASSWORD in deploy/.env}@tcp(mysql:3306)/mediahub?parseTime=true&charset=utf8mb4"
+      PIXLINK_SHORTURL_ACCESS_TOKEN: ${SHORTURL_ACCESS_TOKEN:?set SHORTURL_ACCESS_TOKEN in deploy/.env}
+      PIXLINK_JWT_HASH_KEY: ${JWT_HASH_KEY:-}
+    depends_on:
+      mysql:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8082/health"]
+      interval: 10s
+      timeout: 4s
+      retries: 6
+      start_period: 10s
+
   api:
     build:
       context: ..
@@ -78,13 +103,15 @@ services:
       PIXLINK_HTTP_PORT: "8080"
       PIXLINK_DEPENDON_SHORTURL_ADDRESS: shorturl:50052
       PIXLINK_DEPENDON_SHORTURL_ACCESS_TOKEN: ${SHORTURL_ACCESS_TOKEN:?set SHORTURL_ACCESS_TOKEN in deploy/.env}
-      PIXLINK_DEPENDON_USER_ADDRESS: ${USER_SERVICE_ADDRESS:-}
+      PIXLINK_DEPENDON_USER_ADDRESS: http://user-center:8082
       PIXLINK_COS_SECRET_ID: ${COS_SECRET_ID:?set COS_SECRET_ID in deploy/.env}
       PIXLINK_COS_SECRET_KEY: ${COS_SECRET_KEY:?set COS_SECRET_KEY in deploy/.env}
       PIXLINK_COS_BUCKET_URL: ${COS_BUCKET_URL:?set COS_BUCKET_URL in deploy/.env}
       PIXLINK_COS_CDN_DOMAIN: ${COS_CDN_DOMAIN:-}
     depends_on:
       shorturl:
+        condition: service_healthy
+      user-center:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/health"]
@@ -108,6 +135,8 @@ services:
       api:
         condition: service_healthy
       shorturl:
+        condition: service_healthy
+      user-center:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/health"]
