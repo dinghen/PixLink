@@ -26,17 +26,17 @@ func AuthWithConfig(cfg *config.Config, client *http.Client) gin.HandlerFunc {
 		header := c.GetHeader("Authorization")
 		token := strings.TrimPrefix(header, "Bearer ")
 
-		if c.Request.URL.Path == "/health" && token == "" {
+		// Anonymous request: no Bearer token. Let it through without calling the user center.
+		if token == "" {
 			c.Next()
+			return
+		}
+		if token == header {
+			c.AbortWithStatus(http.StatusUnauthorized)
 			return
 		}
 		if cfg == nil || cfg.DependOn.User.Address == "" {
 			c.AbortWithStatus(http.StatusServiceUnavailable)
-			return
-		}
-
-		if token == header || token == "" || header == "" {
-			c.AbortWithStatus(http.StatusUnauthorized)
 			return
 		}
 
