@@ -4,7 +4,7 @@ name: Deploy
 # 服务器（2C2G）只做运行时镜像组装 + compose up，不执行 Go 编译 / npm 构建。
 #
 # 所需 Repository secrets：
-#   SSH_HOST         服务器公网 IP（<server-ip>）
+#   SSH_HOST         服务器公网 IP（在仓库 Secrets 中配置）
 #   SSH_USER         部署用户（ubuntu，需对该目录有写权限且 sudo 免密）
 #   SSH_PRIVATE_KEY  部署专用 ed25519 私钥（对应公钥已加入服务器 ~/.ssh/authorized_keys）
 
