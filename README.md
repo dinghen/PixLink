@@ -281,60 +281,19 @@ docker compose --env-file deploy/.env -f deploy/compose.yaml config --quiet
 
 ## CI/CD 与自动部署
 
-推送到 `main` 即自动部署到腾讯云服务器（2C2G 轻量应用服务器）。构建与部署分离，服务器不承担编译：
+推送到 `main` 后由 GitHub Actions 自动完成验证、构建与部署。构建与部署分离，部署服务器只运行构建产物，不承担 Go / npm 编译：
 
 ```text
-git push origin main
-   └─ GitHub Actions: Deploy
-        1. verify  —— go vet / go test / npm run build（GitHub 云端）
-        2. build   —— 交叉编译 linux/amd64 二进制 + vite dist → 上传 artifact（.release/）
-        3. deploy  —— rsync 到服务器（保护 .git / deploy/.env / node_modules）
-                       → docker compose -f deploy/compose.yaml -f deploy/compose.release.yaml up -d --build
-                       → 冒烟测试 https://<your-domain>/health
+push main
+  verify  —— 代码检查、测试与前端构建
+  build   —— 生成 Linux 二进制与前端静态资源，上传构建产物
+  deploy  —— 同步产物到部署服务器，重建运行时容器，执行健康检查
 ```
 
-- **CI**（`.github/workflows/ci.yml`）：PR 门禁，只验证不部署。
-- **Deploy**（`.github/workflows/deploy.yml`）：push `main` / 手动 `workflow_dispatch` 触发；同一时间只跑一个部署（`concurrency: production`）。
-- **发布产物**：`.release/mediahub`、`.release/shorturl-server`、`.release/user-center`、`.release/web-dist/`。
-- **运行时镜像**：`deploy/compose.release.yaml` 用 `deploy/Dockerfile.api.deploy`、`deploy/Dockerfile.shorturl.deploy`、`deploy/Dockerfile.user-center.deploy`、`mediahub-web/Dockerfile.deploy` 直接拷入 `.release/` 产物，只拉小体积基础镜像（alpine / nginx），秒级重建。
-- **本地开发命令不受影响**：`deploy/compose.yaml` 仍可单独使用（完整多阶段构建）。
-
-### 需要在仓库配置的 Secrets
-
-| Secret | 值 | 说明 |
-| --- | --- | --- |
-| `SSH_HOST` | `<服务器公网 IP>` | 部署服务器地址 |
-| `SSH_USER` | `<部署用户>` | 需对部署目录有写权限，并具备执行 docker compose 的权限 |
-| `SSH_PRIVATE_KEY` | 部署专用 ed25519 私钥全文 | 对应公钥已追加到服务器部署用户的 `~/.ssh/authorized_keys` |
-
-### 服务器目录约定
-
-- 部署目录（如 `~/Pixhub`）由 Actions 的 rsync 保持与仓库 `main` 一致（**不要在服务器上手工改代码**）。
-- `deploy/.env`（真实数据库密码 / COS 凭据等）只存在服务器上，不入库，rsync 显式 `--exclude` 不会被覆盖。
-- MySQL / Redis 数据卷（`mysql_data` / `redis_data`）不受部署影响；**禁止使用 `docker compose down -v`**。
-
-### 回滚
-
-```sh
-git revert <bad-commit> && git push origin main   # 或 GitHub 上 Revert 按钮，自动重新部署
-```
-
-### 手工执行等价部署
-
-```sh
-# 在仓库根目录（已具备 .release/ 产物时）
-rsync -az --checksum --delete \
-      --exclude '.git' --exclude 'deploy/.env' \
-      --exclude 'node_modules' --exclude 'mediahub-web/node_modules' \
-      --exclude 'mediahub-web/dist' \
-      ./ <deploy-user>@<server>:Pixhub/
-ssh <deploy-user>@<server> 'cd ~/Pixhub && \
-  sudo docker compose -f deploy/compose.yaml -f deploy/compose.release.yaml --env-file deploy/.env up -d --build'
-```
-
-## 已知限制与后续计划
-
-- 已迁移的登录能力为最小实现：用户名密码登录与首次登录自动注册；原项目的第三方 OAuth / 扫码登录未迁移。
-- COS 属于外部依赖，仓库不包含真实凭据；本地体验上传需要配置可用的 COS 与用户中心（Compose 已内置用户中心）。
-- 当前为单进程 API + 单短链服务实例的 Compose 部署，后续可扩展为多实例、读写分离与监控告警。
-- 后续计划：补充仓库内标准单元测试、增加 Prometheus 指标与链路追踪、提供本地对象存储替身以便离线端到端演示。
+- **CI**：PR 门禁，只做验证，不触发部署。
+- **Deploy**：push `main` 或手动触发；同一时间只执行一个部署。
+- **产物与运行时镜像**：部署阶段复用 CI 生成的二进制与前端产物，只组装轻量运行时镜像，不在服务器上执行编译。
+- **配置管理**：部署服务器的连接信息、私钥与运行凭据通过仓库 Secrets 和服务器本地环境变量提供，仓库内不保存真实值；部署时保护服务器上的本地凭据文件。
+- **数据卷**：数据库与缓存数据卷不随部署重建，避免执行会删除数据卷的 compose 命令。
+- **回滚**：通过 revert 提交或手动重新触发部署流程回滚。
+- **本地开发不受影响**：本地仍可使用完整的多阶段构建流程。
